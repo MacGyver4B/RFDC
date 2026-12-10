@@ -9,6 +9,10 @@
 # DUMP : Laufwerksspeicher, der am Ende ausgegeben wird (Standard "0600 061f")
 # WOBBLE=1: Wobble wie -default; sonst aus (Testregel 2)
 # XOPT : weitere Optionen (Drehzahl, Schwankung, -drivestatuslog ...)
+# ENDE : statt Watch auf $C000 ein Haltepunkt (hex) als Ende - fuer Fassungen ohne POKE
+# KEYS : Tasten fuer den Tastaturpuffer (hoechstens 10), werden nach TWAIT s (Standard 4)
+#        bei angehaltener Emulation ueber den Monitor eingetragen (Testregel 3).
+#        Kleinbuchstaben verwenden (VICE setzt Grossbuchstaben als geshiftet um), \n = RETURN
 import os, subprocess, time, socket, sys, random, shutil
 
 X = os.environ.get('VICEBIN', '/home/claude/vice/aio/vice/src/x64sc')
@@ -23,7 +27,8 @@ except OSError:
 tag = f'{work}/bas_{port}'
 dsk = f'{tag}_dsk' + os.path.splitext(os.environ['DSK'])[1]
 shutil.copy(os.environ['DSK'], dsk)
-open(f'{tag}_mc.txt', 'w').write(f'watch store c000\ncommand 1 "bsave \\"{tag}_done.bin\\" 0 c000 c000"\n')
+ende = f'break {os.environ["ENDE"]}' if os.environ.get('ENDE') else 'watch store c000'
+open(f'{tag}_mc.txt', 'w').write(f'{ende}\ncommand 1 "bsave \\"{tag}_done.bin\\" 0 c000 c000"\n')
 args = [X, '-default', '-directory', D, '-sounddev', 'dummy', '-seed', os.environ.get('SEED', '1'),
         '-drive8type', os.environ.get('DTYPE', '1541'), '-drive8truedrive', '-8', dsk,
         '+autostart-delay-random', '-autostartprgmode', '1', '-autostart', os.environ['PRG'],
@@ -49,6 +54,9 @@ def tm(cmds, wait=0.8):
     t.close(); return buf.decode(errors='replace')
 
 
+if os.environ.get('KEYS'):
+    time.sleep(float(os.environ.get('TWAIT', '4')))
+    tm([f'keybuf {os.environ["KEYS"]}', 'x'], 1.0)
 t0 = time.time(); ok = False
 while time.time() - t0 < float(sys.argv[1]):
     time.sleep(0.5)
