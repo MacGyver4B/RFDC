@@ -67,7 +67,8 @@ st5
         jsr prt
         .byt 18, "KEIN LAUFWERK 8", 146, 13, 0
         jmp schluss
-st6     lda #<$1c00             ; Schreibschutz
+st6     jsr uhran
+        lda #<$1c00             ; Schreibschutz
         sta dad
         lda #>$1c00
         sta dad+1
@@ -740,17 +741,46 @@ mrbuf1x lda #<(buf+4)           ; 1 Byte nach buf+4
         sta dlen
         jmp mr
 
-; --- Uhr (Jiffies, niederwertige 16 Bit) -> A/X
-zeit    sei
-        lda $a2
-        ldx $a1
-        cli
+; --- Uhr in Hundertstelsekunden -> A/X (lo/hi)
+;     CIA 2 - Timer A teilt den Systemtakt auf 10 ms, Timer B zaehlt die Unterlaeufe.
+;     Unabhaengig von Interrupts (die Jiffy-Uhr steht, solange der Kernal am
+;     seriellen Bus arbeitet - Prueflauf 17,8 s statt ueber eine Minute).
+uhran   lda #<9852              ; PAL 985 248 Hz
+        ldx #>9852
+        ldy $02a6
+        bne ua1
+        lda #<10227             ; NTSC 1 022 727 Hz
+        ldx #>10227
+ua1     sta $dd04
+        stx $dd05
+        lda #$ff
+        sta $dd06
+        sta $dd07
+        lda #$11                ; Timer A laden, Dauerlauf
+        sta $dd0e
+        lda #$51                ; Timer B zaehlt Unterlaeufe von A, laden, start
+        sta $dd0f
         rts
+zeit    lda $dd07
+        ldx $dd06
+        cmp $dd07
+        bne zeit
+        eor #$ff                ; Timer B zaehlt abwaerts - Hundertstel = $FFFF - B
+        pha
+        txa
+        eor #$ff
+        tax
+        pla
+        stx zlo
+        tax
+        lda zlo
+        rts
+zlo     .byt 0
 
-; --- Jiffies d0..d1 als Sekunden mit einer Stelle
+; --- Hundertstel d0..d1 als Sekunden mit einer Stelle
 pzeit   lda #0
         sta d0+2
-        lda #6
+        lda #10
         sta dv
         jsr div24
         lda #10
