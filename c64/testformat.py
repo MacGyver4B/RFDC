@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+# Erzeugt das BASIC-Testprogramm RFDC-T2-FORMAT (Text fuer petcat):
+# Drehzahl messen (drive/mess.a65), Gaps rechnen, schnell formatieren
+# (drive/format.a65), BAM/Directory mit "N0:NAME" vom DOS, alle Sektoren pruefen.
+#
+#   testformat.py mess.bin format.bin [--test] > t2.bas ; petcat -w2 -o t2.prg -- t2.bas
+import sys
+
+mess = open(sys.argv[1], 'rb').read()
+fmt = open(sys.argv[2], 'rb').read()
+test = '--test' in sys.argv     # Testfassung fuer VICE - ohne Tastenabfragen (Testregel 3)
+L = []
+add = lambda n, t: L.append('%d %s' % (n, t))
+add(10, 'rem rfdc v9 - test 2 - schnellformat')
+add(20, 'poke53280,0:poke53281,0:print"{wht}{clr}rfdc v9 - test 2 - format":print')
+add(30, 'print"die diskette wird komplett formatiert!":print')
+add(40, 'print"diskette einlegen, taste druecken.":poke198,0:wait198,1:poke198,0' if not test else 'rem testfassung')
+add(50, 'open15,8,15:dima(4),g(3),ns(3),bt(3)')
+add(60, 'print#15,"m-r"chr$(0)chr$(28)chr$(1):get#15,a$:a=asc(a$+chr$(0))')
+add(70, 'if(aand16)=0thenprint"{rvon}schreibgeschuetzt{rvof}":goto400')
+# Messmodul laden und messen
+add(80, 'ad=768:n=%d:gosub300' % len(mess))
+add(120, 'z=72:gosub500:ifok=0thenprint"{rvon}wiederholung auf spur 36,5{rvof}":z=73:gosub500')
+add(130, 'ifok=0thenprint"{rvon}keine diskette im laufwerk oder{rvof}":print"{rvon}diskette ist fehlerhaft{rvof}":goto400')
+add(140, 'deffnt(n)=105*n+14*int(n/256)+52:ta=fnt(wa):tb=fnt(wb):r=6e7/((ta+tb)/2)')
+add(150, 'print"drehzahl";int(r*100+.5)/100;"u/min (";int(6e9/tb+.5)/100;"-";int(6e9/ta+.5)/100;")"')
+add(160, 'ifr<290thenprint"{rvon}drehzahl zu niedrig - floppy pruefen{rvof}"')
+add(165, 'ifr<290thenprint"trotzdem fortsetzen (j/n)?":gosub450:ifa$<>"j"then400' if not test else 'rem')
+add(170, 'ifr>=290andr<297thenprint"hinweis - etwas langsam"')
+add(180, 'ifr>=303thenprint"{rvon}warnung - schnell{rvof}"')
+# Gaps je Zone (Index wie im Laufwerk - 3 = Spur 1-17 ... 0 = Spur 31-35)
+add(185, 'ns(3)=21:bt(3)=26:ns(2)=19:bt(2)=28:ns(1)=18:bt(1)=30:ns(0)=17:bt(0)=32')
+add(190, 'fork=3to0step-1:cp=int(ta/bt(k)):cx=int(tb/bt(k))+1:rs=int((tb-ta)/bt(k)+.99):ifrs<12thenrs=12')
+add(200, 'g(k)=int((cp-rs-ns(k)*353)/ns(k)):print"zone";k;ns(k);"sekt. gap";g(k)')
+# Vorlauf v und Nachlauf e: Spur wird ganz ueberschrieben (8 Bytes ueber die laengste
+# Umdrehung), der Nachlauf endet aber 8 Bytes vor der Sync von Sektor 0 (kuerzeste Umdrehung)
+add(205, 'v(k)=cx-cp+16:e(k)=cp-ns(k)*(353+g(k))-10')
+add(210, 'ifg(k)<4thenfe=1')
+add(220, 'next:iffe=1thenprint"{rvon}formatieren nicht moeglich{rvof}":print"{rvon}(drehzahl zu hoch){rvof}":goto400')
+# Formatmodul laden, Parameter, ausfuehren
+add(230, 'print"formatiere ...":restore:fori=1to%d:readd:next:ad=1280:n=%d:gosub300' % (len(mess), len(fmt)))
+add(240, 'p$=chr$(1)+chr$(35)+"9r"+chr$(g(0))+chr$(g(1))+chr$(g(2))+chr$(g(3))+"xxxxxxxx"')
+add(241, 'p$=p$+chr$(v(0))+chr$(v(1))+chr$(v(2))+chr$(v(3))+chr$(e(0))+chr$(e(1))+chr$(e(2))+chr$(e(3))')
+add(250, 'print#15,"m-w"chr$(128)chr$(7)chr$(24)p$:t=ti:print#15,"m-e"chr$(0)chr$(5)')
+add(260, 'ifti-t<1800then260')
+add(270, 'print#15,"m-r"chr$(136)chr$(7)chr$(1):get#15,a$:e=asc(a$+chr$(0))')
+add(280, 'ife<>0thenprint"{rvon}formatieren abgebrochen{rvof}":goto400')
+add(290, 'goto600')
+# Laden eines Moduls ab ad (n Bytes aus DATA)
+add(300, 'print"lade laufwerkscode ...":fori=0ton-1step32:s$="":m=n-i:ifm>32thenm=32')
+add(310, 'forj=1tom:readd:s$=s$+chr$(d):next')
+add(320, 'h=int((ad+i)/256):print#15,"m-w"chr$(ad+i-h*256)chr$(h)chr$(m)s$:next:return')
+add(400, 'close15:print:print"nochmal (j/n)?"' if not test else 'close15:poke49152,123:end')
+add(410, 'gosub450:ifa$="j"thenrestore:run')
+add(420, 'end')
+add(450, 'poke198,0')
+add(460, 'geta$:ifa$=""then460')
+add(470, 'return')
+# Messung (wie Test 1)
+add(500, 'print"messung auf spur";z/2;"...":ok=0')
+add(510, 'print#15,"m-w"chr$(0)chr$(6)chr$(1)chr$(z):print#15,"m-e"chr$(0)chr$(3)')
+add(520, 't=ti')
+add(530, 'ifti-t<330then530')
+add(540, 'print#15,"m-r"chr$(1)chr$(6)chr$(4):get#15,a$,b$,c$,d$:e=asc(a$+chr$(0))')
+add(560, 'print#15,"m-r"chr$(16)chr$(6)chr$(12):fori=0to5:get#15,a$,b$')
+add(570, 'w(i)=asc(a$+chr$(0))+256*asc(b$+chr$(0)):next')
+add(575, 'wa=w(0):wb=w(0):fori=1to5:ifw(i)<wathenwa=w(i)')
+add(576, 'ifw(i)>wbthenwb=w(i)')
+add(577, 'next')
+add(580, 'ife=0andwb-wa<=57thenok=1')
+add(590, 'return')
+# BAM und Directory selbst schreiben (N0 ohne ID verweigert das DOS: 73 = DOS mismatch,
+# weil auf Spur 18/0 noch keine BAM steht; dasselbe gilt fuer U2). Daher erst I0,
+# dann im BAM-Puffer ($0702) und in der DOS-Versionsvariable ($0101) die Kennung 'A' setzen, dann U2. Danach alle Sektoren lesen
+add(600, 'print"dauer";int((ti-t)/6)/10;"s (mit wartezeit)":print"schreibe bam und directory ..."')
+add(601, 'print#15,"i0":print#15,"m-w"chr$(2)chr$(7)chr$(1)"a":print#15,"m-w"chr$(1)chr$(1)chr$(1)"a"')
+add(602, 'open2,8,2,"#":print#15,"b-p:2 0":print#2,chr$(18)chr$(1)"a"chr$(0);')
+add(604, 'fortr=1to35:sm=21:iftr>17thensm=19')
+add(606, 'iftr>24thensm=18')
+add(608, 'iftr>30thensm=17')
+add(610, 'b1=255:b2=2^(sm-16)-1:fr=sm:b0=255:iftr=18thenfr=sm-2:b0=252')
+add(612, 'print#2,chr$(fr)chr$(b0)chr$(b1)chr$(b2);:next')
+add(614, 'n$="rfdc test":print#2,n$;:fori=len(n$)+1to16:print#2,chr$(160);:next')
+add(616, 'print#2,chr$(160)chr$(160)"9r"chr$(160)"2a"chr$(160)chr$(160)chr$(160)chr$(160);')
+add(618, 'fori=171to255:print#2,chr$(0);:next')
+add(620, 'print#15,"u2:2 0 18 0":input#15,e,e$,et,es:ife<>0then800')
+add(622, 'print#15,"b-p:2 0":print#2,chr$(0)chr$(255);:fori=2to255:print#2,chr$(0);:next')
+add(624, 'print#15,"u2:2 0 18 1":input#15,e,e$,et,es:ife<>0then800')
+add(626, 'close2:print#15,"i0":input#15,e,e$,et,es:print"i0:";e;e$:ife<>0then800')
+add(800, 'print"{rvon}bam/directory fehlgeschlagen{rvof}";e;e$:close2:goto400')
+add(630, 'print"pruefe alle sektoren ...":open2,8,2,"#":fe=0:tt=ti')
+add(640, 'fortr=1to35:sm=21:iftr>17thensm=19')
+add(650, 'iftr>24thensm=18')
+add(660, 'iftr>30thensm=17')
+add(670, 'fors=0tosm-1:print#15,"u1:2 0";tr;s:input#15,e,e$,et,es')
+add(680, 'ife<>0thenfe=fe+1:print"{rvon}fehler";e;"spur";tr;"sektor";s;"{rvof}"')
+add(696, 'next:print".";:next:print:close2')
+add(700, 'print"geprueft in";int((ti-tt)/6)/10;"s,";fe;"fehler"')
+add(710, 'iffe=0thenprint"{rvon}format in ordnung{rvof}"')
+add(720, 'print:print"bitte bildschirm fotografieren.":goto400')
+n = 1000
+for b in (mess, fmt):
+    for i in range(0, len(b), 16):
+        add(n, 'data ' + ','.join(str(x) for x in b[i:i + 16])); n += 10
+    n = (n // 1000 + 1) * 1000
+L.sort(key=lambda s: int(s.split(' ', 1)[0]))
+print('\n'.join(L))

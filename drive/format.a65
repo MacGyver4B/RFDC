@@ -1,0 +1,324 @@
+; RFDC v9 - Schnellformat (Laufwerk 1541/1541-II)
+; Entwurf docufolder pet-iec-bridge/k3-kopierer/ENTWURF-v9.md, 4c/4d
+;
+; Grundlage - "Fast Format" von Jan Kusch, 64'er Sonderheft 5/85
+; (Kopfbau ueber die DOS-Routinen $FE30/$FDE5/$FDF5, Datenblock ueber
+; $F5E9/$F78F, Schreibschleife wie dort). Neu - Gap nach dem Datenblock
+; je Zone vom C64 (aus der Drehzahlmessung), kein Verify, eigenes Fahren.
+;
+; M-W nach $0500 (bis in $07xx, der BAM-Puffer wird danach vom DOS neu angelegt),
+; Parameter ab $0780, M-E $0500.
+; Puffer - $0300 Koepfe (GCR), $0400 Datenblock, $01BB GCR-Ueberlauf (wie DOS).
+; Parameter
+;   $0780 erste Spur, $0781 letzte Spur
+;   $0782 ID1, $0783 ID2 (wie im DOS $12/$13)
+;   $0784..$0787 Gap nach dem Datenblock fuer Zone 0..3
+;               (Zone 3 = Spur 1-17, 2 = 18-24, 1 = 25-30, 0 = 31-35)
+; Sektor = 5 Sync, 10 Kopf, 8 x $55, 5 Sync, 325 Daten, Gap x $55
+; Ergebnis $0788 - 0 = fertig
+; BAM und Directory schreibt danach das DOS ("N0 -NAME" ohne ID).
+
+DSKCNT  = $1c00
+DATA2   = $1c01
+DDRA2   = $1c03
+PCR2    = $1c0c
+DTRACK  = $22
+
+von     = $0780
+bis     = $0781
+id1     = $0782
+id2     = $0783
+gaps    = $0784
+erg     = $0788
+cur     = $0789
+heim    = $078a
+tmp     = $078b
+pcralt  = $078c
+nsek    = $078d
+gap     = $078e
+vorl    = $078f
+vor     = $0790               ; Vorlauf je Zone ($55-Bytes vor Sektor 0)
+rest    = $0794               ; Nachlauf je Zone (endet im eigenen Vorlauf)
+restl   = $0798
+
+        * = $0500
+
+start   sei
+        lda PCR2
+        sta pcralt
+        lda #$ee
+        sta PCR2
+        lda #1
+        sta erg
+        lda id1
+        sta $12
+        lda id2
+        sta $13
+        lda DTRACK              ; Spur vom DOS gueltig (1..35)?
+        beq bump
+        cmp #36
+        bcs bump
+        asl
+        sta cur
+        sta heim
+        jmp motor
+bump    lda #2
+        sta cur
+        lda #36                 ; nach dem Formatieren auf Spur 18
+        sta heim
+        lda #90
+        sta tmp
+bu1     jsr stepab
+        dec tmp
+        bne bu1
+        lda #1
+        sta DTRACK
+
+motor   lda DSKCNT
+        ora #$0c
+        sta DSKCNT
+        ldx #60                 ; etwa 300 ms anlaufen lassen
+mo1     jsr ms5
+        dex
+        bne mo1
+
+        lda von
+        sta DTRACK
+spur    lda DTRACK              ; Kopf auf die Spur
+        asl
+        jsr fahre
+        lda DTRACK              ; Zone und Sektorzahl (wie Kusch)
+        jsr $f24b
+        sta nsek
+        lda gaps,x
+        sta gap
+        lda vor,x
+        sta vorl
+        lda rest,x
+        sta restl
+        txa
+        asl
+        asl
+        asl
+        asl
+        asl
+        sta tmp
+        lda DSKCNT
+        and #$9f
+        ora tmp
+        sta DSKCNT
+
+; --- Koepfe roh nach $0300 (8 Bytes je Sektor)
+        ldy #0
+        sty $bc
+kp1     lda #$08
+        sta $0300,y
+        lda $bc
+        sta $0302,y
+        lda DTRACK
+        sta $0303,y
+        lda $13
+        sta $0304,y
+        lda $12
+        sta $0305,y
+        lda #$0f
+        sta $0306,y
+        sta $0307,y
+        lda #0
+        eor $0302,y
+        eor $0303,y
+        eor $0304,y
+        eor $0305,y
+        sta $0301,y
+        tya
+        clc
+        adc #8
+        tay
+        inc $bc
+        lda $bc
+        cmp nsek
+        bcc kp1
+        tya
+        pha
+        ldx #0                  ; Datenblock - $4B, dann $01 (wie DOS)
+        lda #1
+kp2     sta $0400,x
+        inx
+        bne kp2
+        lda #$4b
+        sta $0400
+        lda #3                  ; Koepfe nach GCR (wie DOS-Format)
+        sta $31
+        jsr $fe30
+        pla
+        tay
+        dey
+        jsr $fde5
+        jsr $fdf5
+        lda #4                  ; Datenblock nach GCR
+        sta $31
+        jsr $f5e9
+        sta $3a
+        jsr $f78f
+
+; --- Spur schreiben
+        lda #$ce                ; Schreiben
+        sta PCR2
+        lda #$ff
+        sta DDRA2
+        lda #0
+        sta $32
+        lda nsek
+        sta $bc
+        lda #$55                ; Vorlauf - hier endet spaeter der Nachlauf
+        ldx vorl
+        clv
+v1      bvc v1
+        clv
+        sta DATA2
+        dex
+        bne v1
+sk      lda #$ff                ; 5 x Sync
+        ldx #5
+s1      bvc s1
+        clv
+        sta DATA2
+        dex
+        bne s1
+        ldx #10                 ; Kopf
+        ldy $32
+s2      bvc s2
+        clv
+        lda $0300,y
+        sta DATA2
+        iny
+        dex
+        bne s2
+        sty $32
+        lda #$55                ; 8 x Gap nach dem Kopf
+        ldx #8
+s3      bvc s3
+        clv
+        sta DATA2
+        dex
+        bne s3
+        lda #$ff                ; 5 x Sync
+        ldx #5
+s4      bvc s4
+        clv
+        sta DATA2
+        dex
+        bne s4
+        ldx #$bb                ; Datenblock - $01BB..$01FF, dann ($30)
+s5      bvc s5
+        clv
+        lda $0100,x
+        sta DATA2
+        inx
+        bne s5
+        ldy #0
+s6      bvc s6
+        clv
+        lda ($30),y
+        sta DATA2
+        iny
+        bne s6
+        lda #$55                ; Gap nach dem Datenblock (je Zone)
+        ldx gap
+s7      bvc s7
+        clv
+        sta DATA2
+        dex
+        bne s7
+        dec $bc
+        bne sk
+        lda #$55                ; Nachlauf - ueberschreibt den Rest der alten Spur
+        ldx restl
+r1      bvc r1
+        clv
+        sta DATA2
+        dex
+        bne r1
+s8      bvc s8                  ; letzte Bytes hinausschieben
+        clv
+s9      bvc s9
+        clv
+        lda #$ee                ; Lesen
+        sta PCR2
+        lda #0
+        sta DDRA2
+
+        lda DTRACK
+        cmp bis
+        bcs fertig
+        inc DTRACK
+        jmp spur
+
+fertig  lda #0
+        sta erg
+        lda heim
+        jsr fahre
+        lsr
+        sta DTRACK
+        lda DSKCNT
+        and #$f3
+        sta DSKCNT
+        lda pcralt
+        sta PCR2
+        cli
+        rts
+
+; --- Kopf auf Halbspur A fahren (A bleibt erhalten)
+fahre   sta tmp
+fa1     lda cur
+        cmp tmp
+        beq fa9
+        bcc fa2
+        jsr stepab
+        jmp fa1
+fa2     jsr stepauf
+        jmp fa1
+fa9     ldx #4                  ; 20 ms beruhigen
+fa8     jsr ms5
+        dex
+        bne fa8
+        lda tmp
+        rts
+
+stepauf inc cur
+        lda DSKCNT
+        tay
+        iny
+        jmp step
+stepab  dec cur
+        lda DSKCNT
+        tay
+        dey
+step    tya
+        and #3
+        sta ztmp
+        lda DSKCNT
+        and #$fc
+        ora ztmp
+        sta DSKCNT
+        txa
+        pha
+        jsr ms5
+        pla
+        tax
+        rts
+
+ms5     ldy #0
+m51     nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        dey
+        bne m51
+        rts
+
+ztmp    .byt 0
