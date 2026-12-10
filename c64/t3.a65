@@ -32,15 +32,28 @@ st1     lda nvor,x
         inx
         cpx #16
         bne st1
+#ifdef WERKZEUG
+        lda #11                 ; Vorgabe "1541 FORMAT", ID "64"
+        sta nlen
+        lda #"6"
+        sta id1
+        lda #"4"
+        sta id2
+#else
         lda #9
         sta nlen
         lda #"9"
         sta id1
         lda #"R"
         sta id2
+#endif
 #ifndef TEST
         jsr prt
+#ifdef WERKZEUG
+        .byt "NAME (RETURN = 1541 FORMAT)", 13, 0
+#else
         .byt "NAME (RETURN = RFDC TEST)", 13, 0
+#endif
         lda #16
         jsr eingabe
         lda elen
@@ -53,7 +66,11 @@ st2     lda ebuf,x
         cpx elen
         bne st2
 st3     jsr prt
+#ifdef WERKZEUG
+        .byt 13, "ID (RETURN = 64)", 13, 0
+#else
         .byt 13, "ID (RETURN = 9R)", 13, 0
+#endif
         lda #2
         jsr eingabe
         lda elen
@@ -924,7 +941,11 @@ cuaus   lda #1                  ; Cursor aus, Zeichen darunter wiederherstellen
         sta $cf
 cu1     rts
 
+#ifdef WERKZEUG
+nvor    .byt "1541 FORMAT", $a0,$a0,$a0,$a0,$a0
+#else
 nvor    .byt "RFDC TEST", $a0,$a0,$a0,$a0,$a0,$a0,$a0
+#endif
 raute   .byt "#"
 
 #include "drv.inc"
