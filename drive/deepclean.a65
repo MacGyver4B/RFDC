@@ -1,0 +1,207 @@
+; RFDC v9 - Deepclean (Laufwerk 1541/1541-II)
+; Entwurf docufolder pet-iec-bridge/k3-kopierer/ENTWURF-v9.md, "Deepclean"
+;
+; Loescht Halbspuren - je Halbspur ohne Unterbrechung
+;   1 Umdrehung $00 (kein Flusswechsel, tief), 2 Umdrehungen $CC, 1 Umdrehung $55
+;   (glatt, syncfrei). Dichte wie Zone 3 (Spur 1-17, die meisten Bytes je Umdrehung) -
+;   eine Umdrehung sind bei 300 U/min 7692 Bytes, geschrieben werden 8192.
+; Ein Aufruf bearbeitet hoechstens 2 Halbspuren (etwa 1,8 s), der C64 ruft je Spur
+; einmal auf (Zeitgrenze und Fortschrittsanzeige wie bei den anderen Modulen).
+;
+; M-W nach $0300, Parameter nach $0600, M-E $0300. Waehrend des Laufs DATA low.
+; Parameter
+;   $0600 hs     erste Halbspur (2 = Spur 1, 84 = Spur 42)
+;   $0601 anz    Anzahl Halbspuren (1 oder 2), aufsteigend
+;   $0602 erst   1 = erster Aufruf - Motor/LED merken ($01BA wie drive/mess.a65),
+;                Kopfposition laut DOS ($22) oder Anschlag
+;   $0603 letzt  1 = letzter Aufruf - danach Kopf auf Spur 18 ($22 = 18), Motor/LED
+;                wie vorgefunden
+; Ergebnis
+;   $0604 0 = fertig
+; Die Kopfposition bleibt zwischen den Aufrufen in cur (Code bleibt im Laufwerk).
+
+DSKCNT  = $1c00
+DATA2   = $1c01
+DDRA2   = $1c03
+PCR2    = $1c0c
+DTRACK  = $22
+MOTLED  = $01ba
+
+hs      = $0600
+anz     = $0601
+erst    = $0602
+letzt   = $0603
+erg     = $0604
+cur     = $0605                 ; aktuelle Halbspur
+tmp     = $0606
+pcralt  = $0607
+ztmp    = $0608
+pbyte   = $0609                 ; Schreibmuster
+pseiten = $060a                 ; Seiten zu 256 Bytes
+
+        * = $0300
+
+start   sei
+        lda $1800               ; DATA low = belegt
+        ora #$02
+        sta $1800
+        lda PCR2
+        sta pcralt
+        lda #$ee
+        sta PCR2
+        lda erst
+        beq dc1
+        lda DSKCNT              ; Motor/LED wie vom DOS hinterlassen merken
+        and #$0c
+        sta MOTLED
+dc1     lda DSKCNT              ; Motor und LED an (Stepper nur bei laufendem Motor)
+        ora #$0c
+        sta DSKCNT
+        lda erst
+        beq dc4
+        ldx #60                 ; etwa 300 ms anlaufen lassen
+dc2     jsr ms5
+        dex
+        bne dc2
+        lda DTRACK              ; Spur vom DOS gueltig (1..35)?
+        beq bump
+        cmp #36
+        bcs bump
+        asl
+        sta cur
+        jmp dc4
+bump    lda DSKCNT              ; wie das DOS ($F37C) und drive/mess.a65
+        and #$fc
+        sta DSKCNT
+        jsr ms5
+        jsr ms5
+        jsr ms5
+        jsr ms5
+        lda #88
+        sta tmp
+bu1     jsr stepab
+        dec tmp
+        bne bu1
+        lda #2
+        sta cur
+
+dc4     lda DSKCNT              ; Zone 3 (hoechste Dichte)
+        ora #$60
+        sta DSKCNT
+dc5     lda hs
+        jsr fahre
+        lda #$00                ; tief - keine Flusswechsel
+        ldx #32
+        jsr schreib
+        lda #$cc
+        ldx #64
+        jsr schreib
+        lda #$55                ; glaetten, syncfrei
+        ldx #32
+        jsr schreib
+        jsr lesen
+        inc hs
+        dec anz
+        bne dc5
+
+        lda #0
+        sta erg
+        lda letzt
+        beq en9
+        lda #36                 ; Spur 18, dort erwartet das DOS den Kopf
+        jsr fahre
+        lda #18
+        sta DTRACK
+        lda DSKCNT
+        and #$f3
+        ora MOTLED
+        sta DSKCNT
+en9     lda pcralt
+        sta PCR2
+        lda $1800               ; DATA frei = fertig
+        and #$fd
+        sta $1800
+        cli
+        rts
+
+; --- A in X Seiten zu 256 Bytes schreiben (Schreibmodus bleibt an)
+schreib sta pbyte
+        stx pseiten
+        lda #$ce                ; CB2 low = Schreiben
+        sta PCR2
+        lda #$ff
+        sta DDRA2
+        lda pbyte
+        ldy #0
+        clv
+sc1     bvc sc1
+        clv
+        sta DATA2
+        dey
+        bne sc1
+        dec pseiten
+        bne sc1
+        rts
+
+; --- zurueck auf Lesen, die letzten Bytes noch hinausschieben
+lesen   bvc lesen
+        clv
+le1     bvc le1
+        clv
+        lda #$ee
+        sta PCR2
+        lda #0
+        sta DDRA2
+        rts
+
+; --- Kopf auf Halbspur A fahren, 20 ms beruhigen
+fahre   sta tmp
+fa1     lda cur
+        cmp tmp
+        beq fa9
+        bcc fa2
+        jsr stepab
+        jmp fa1
+fa2     jsr stepauf
+        jmp fa1
+fa9     ldx #4
+fa8     jsr ms5
+        dex
+        bne fa8
+        rts
+
+stepauf inc cur
+        lda DSKCNT
+        tay
+        iny
+        jmp step
+stepab  dec cur
+        lda DSKCNT
+        tay
+        dey
+step    tya
+        and #3
+        sta ztmp
+        lda DSKCNT
+        and #$fc
+        ora ztmp
+        sta DSKCNT
+        txa
+        pha
+        jsr ms5                 ; etwa 5 ms je Halbschritt
+        pla
+        tax
+        rts
+
+ms5     ldy #0                  ; 256 * 20 Takte = 5,1 ms
+m51     nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        dey
+        bne m51
+        rts

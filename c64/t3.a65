@@ -8,6 +8,11 @@
 ;          auf Wunsch alle Sektoren pruefen (U1).
 ; Bauen - xa -o t3.prg [-DTEST=1] t3.a65  (im Verzeichnis mit mess.bin, sf.bin)
 ; TEST  - Fassung fuer VICE ohne Tastenabfragen (Testregel 3), Ende mit Schreiben auf $C000.
+; DEEPCLEAN - eigenstaendiges Werkzeug RFDC-DEEPCLEAN (setzt WERKZEUG) - vor der Messung
+;          Spur 1-42 mit Halbspuren loeschen (drive/deepclean.a65), dann Format 40..36 und
+;          35..1 immer mit Verify. Brauchbar, wenn 1-35 fehlerfrei; 36-40 ebenfalls
+;          fehlerfrei gibt einen Hinweis; 41-42 werden nur geloescht.
+;          Bauen mit -DDEEPCLEAN=1 -DWERKZEUG=1 (im Verzeichnis zusaetzlich dc.bin).
 ; WERKZEUG - eigenstaendiges Format-Programm (RFDC-FORMAT) - ohne Pruefung aller Sektoren
 ;          und ohne Foto-Hinweis; NOCHMAL formatiert mit denselben Einstellungen
 ;          (Name, ID, Verify) und fragt nur noch nach der naechsten Diskette.
@@ -23,10 +28,14 @@ start   jsr gstart          ; Ladegeraet merken (vor jedem SETLFS)
         sta $d020
         sta $d021
         jsr prt
+#ifdef DEEPCLEAN
+        .byt 147, 5, "RFDC DEEPCLEAN", 13, 13, 0
+#else
 #ifdef WERKZEUG
         .byt 147, 5, "RFDC SCHNELLFORMAT", 13, 13, 0
 #else
         .byt 147, 5, "RFDC V9 - TEST 3 - SCHNELLFORMAT", 13, 13, 0
+#endif
 #endif
         ldx #0                  ; Vorgaben
 st1     lda nvor,x
@@ -82,16 +91,23 @@ st3     jsr prt
         sta id1
         lda ebuf+1
         sta id2
-st4     jsr prt
+st4
+#ifndef DEEPCLEAN
+        jsr prt
         .byt 13, "VERIFY JEDER SPUR (J/N)?", 13, 0
         lda #0
         sta vfy
         jsr janein
         rol vfy                 ; Carry = J
+#endif
         jsr prt
         .byt 13, 0
 runde   jsr prt
+#ifdef DEEPCLEAN
+        .byt "ALLE DATEN GEHEN VERLOREN.", 13, "DISKETTE EINLEGEN - LOESCHEN (J/N)?", 13, 0
+#else
         .byt "ALLE DATEN GEHEN VERLOREN.", 13, "DISKETTE EINLEGEN - FORMATIEREN (J/N)?", 13, 0
+#endif
         jsr janein
         bcs st5
         rts
@@ -121,6 +137,12 @@ st6     jsr uhran
 st7     jsr zeit
         sta t0
         stx t0+1
+#ifdef DEEPCLEAN
+        jsr deep
+        bcc st8
+        jmp lwfehl
+st8
+#endif
 
 ; ---------- Messung
         jsr prt
@@ -277,6 +299,24 @@ ms7     stx zz
         bpl ms7
 
 ; ---------- Formatieren
+#ifdef DEEPCLEAN
+        lda #40                 ; erst 40..36 (Kopf steht nach der Messung auf 36)
+        sta pbuf
+        lda #36
+        sta pbuf+1
+        jsr fstart
+        bcc fo0
+        jmp lwfehl
+fo0     lda #<$07f4             ; Spuren mit Fehler
+        sta dad
+        lda #>$07f4
+        sta dad+1
+        jsr mrbuf1x
+        lda buf+4
+        sta f3640
+        lda #36                 ; Modul endet auf Spur 18 = Halbspur 36
+        sta curhs
+#endif
         lda #35
         sta pbuf
         lda #1
@@ -329,6 +369,10 @@ fo1b    lda buf+1
         jsr prt
         .byt ")", 146, 13, 0
 fo2
+#ifdef DEEPCLEAN
+        lda buf+1
+        sta f0135
+#endif
 
 ; ---------- BAM und Directory
         jsr prt
@@ -405,6 +449,23 @@ ba2     jsr zeit
         jsr pzeit
         jsr prt
         .byt " S", 13, 13, 0
+#ifdef DEEPCLEAN
+        lda f0135
+        beq de1
+        jsr prt
+        .byt 18, "DISKETTE UNBRAUCHBAR", 146, 13, "(FEHLER AUF SPUR 1-35)", 13, 0
+        jmp schluss
+de1     jsr prt
+        .byt 18, "DISKETTE BRAUCHBAR", 146, 13, "(SPUR 1-35 FEHLERFREI)", 13, 0
+        lda f3640
+        bne de2
+        jsr prt
+        .byt "SPUR 36-40 EBENFALLS FEHLERFREI -", 13, "AUCH FUER 40 SPUREN GEEIGNET.", 13, 0
+        jmp schluss
+de2     jsr prt
+        .byt "SPUR 36-40 NICHT FEHLERFREI", 13, "(FUER 35 SPUREN OHNE BELANG).", 13, 0
+        jmp schluss
+#endif
 
 ; ---------- Pruefen
 #ifdef WERKZEUG
@@ -443,7 +504,11 @@ schluss jsr dclose
         bcc sc1
 #ifdef WERKZEUG
         jsr prt                 ; gleiche Einstellungen, naechste Diskette
+#ifdef DEEPCLEAN
+        .byt 147, "RFDC DEEPCLEAN", 13, 13, "NAME ", 0
+#else
         .byt 147, "RFDC SCHNELLFORMAT", 13, 13, "NAME ", 0
+#endif
         ldx #0
 sc2     cpx nlen
         beq sc3
@@ -474,6 +539,91 @@ sc1     rts
 #endif
 
 ; ======================= Unterprogramme =======================
+
+#ifdef DEEPCLEAN
+; --- Deepclean - Spur 1-42 mit Halbspuren, je Spur ein Aufruf. Carry = Laufwerk haengt
+deep    jsr prt
+        .byt "LOESCHE SPUR 1-42 MIT HALBSPUREN ...", 13, 0
+        lda #<dcbin
+        sta src
+        lda #>dcbin
+        sta src+1
+        lda #<$0300
+        sta dad
+        lda #>$0300
+        sta dad+1
+        lda #<(dcend-dcbin)
+        sta dlen
+        lda #>(dcend-dcbin)
+        sta dlen+1
+        jsr mw
+        lda #1
+        sta dtr
+dp1     lda dtr                 ; hs = 2 * Spur, anz = 2 (Spur 42 nur 1)
+        asl
+        sta pbuf
+        ldx #2
+        lda dtr
+        cmp #42
+        bne dp2
+        dex
+dp2     stx pbuf+1
+        ldx #0                  ; erst
+        lda dtr
+        cmp #1
+        bne dp3
+        inx
+dp3     stx pbuf+2
+        ldx #0                  ; letzt
+        lda dtr
+        cmp #42
+        bne dp4
+        inx
+dp4     stx pbuf+3
+        lda #<pbuf
+        sta src
+        lda #>pbuf
+        sta src+1
+        lda #<$0600
+        sta dad
+        lda #>$0600
+        sta dad+1
+        lda #4
+        sta dlen
+        lda #0
+        sta dlen+1
+        jsr mw
+        lda #<$0300
+        sta dad
+        lda #>$0300
+        sta dad+1
+        jsr me
+        lda #5
+        jsr warte
+        bcs dp9
+        lda #"*"                ; Fortschritt je Spur
+        jsr CHROUT
+        inc dtr
+        lda dtr
+        cmp #43
+        bne dp1
+        lda #13
+        jsr CHROUT
+        jsr zeit
+        sec
+        sbc t0
+        sta d0
+        txa
+        sbc t0+1
+        sta d0+1
+        jsr prt
+        .byt "GELOESCHT IN ", 0
+        jsr pzeit
+        jsr prt
+        .byt " S", 13, 0
+        clc
+dp9     rts
+#endif
 
 ; --- Formatmodul laden und starten (pbuf = hoch, pbuf+1 = tief), Carry = Laufwerk haengt
 fstart  jsr prt
@@ -524,7 +674,15 @@ fs1     lda gap,x
         lda pbuf
         beq fs2
         jsr prt
-        .byt "FORMATIERE 35 BIS 1 ...", 13, 0
+        .byt "FORMATIERE ", 0
+        lda pbuf
+        jsr pnum8
+        jsr prt
+        .byt " BIS ", 0
+        lda pbuf+1
+        jsr pnum8
+        jsr prt
+        .byt " ...", 13, 0
 fs2     jsr zeit
         sta t1
         stx t1+1
@@ -961,6 +1119,13 @@ messbin .bin 0,0,"mess.bin"
 messend
 fmtbin  .bin 0,0,"sf.bin"
 fmtend
+#ifdef DEEPCLEAN
+dcbin   .bin 0,0,"dc.bin"
+dcend
+f3640   .byt 0
+f0135   .byt 0
+dtr     .byt 0
+#endif
 
 ; Variablen
 hs      .byt 0
