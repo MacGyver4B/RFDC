@@ -3,7 +3,7 @@
 ; Baustein fuer RFDC, Test T3. Vorher misst drive/mess.a65 (Option bleiben),
 ; die Gaps rechnet der C64 (c64/gaps.a65).
 ;
-; M-W nach $0400, Parameter nach $0780, M-E $0400.
+; M-W nach $03E0, Parameter nach $0780, M-E $03E0.
 ; Waehrend des Laufs zieht das Laufwerk DATA auf low (belegt), am Ende frei.
 ; Der C64 fragt nur die Leitung ab (kein ATN waehrend des Laufs).
 ;
@@ -19,7 +19,17 @@
 ;   $0782 id1, $0783 id2 (wie DOS $12/$13, im Kopf steht id2 vor id1)
 ;   $0784 gaps[4], $0788 vor[4], $078C rest[4] (Index Zone 0..3, 3 = Spur 1-17)
 ;   $0790 Halbspur, auf der der Kopf steht (0 = unbekannt, dann Anschlag)
+;   (Nachlauf wird je Zone durch die Nahtpruefung nachgefuehrt und bleibt dort stehen)
 ; Ergebnis $0791 - 0 = fertig
+;   $07A0 Nahtkorrekturen (neu geschriebene Spuren), $07A1 Spuren mit Fehler, $07A2 letzte davon
+;
+; Nahtpruefung - nach dem Schreiben laeuft die Naht (Ende Nachlauf / Vorlauf) als Naechstes
+; unter dem Kopf durch. Die naechsten Syncs werden gelesen
+;   erster Kopf = Sektor 0                  -> in Ordnung
+;   vorher etwas anderes, dann Sektor 0     -> Nachlauf zu kurz (Rest der alten Spur)
+;   Sektor 1 ohne Sektor 0 davor            -> Nachlauf zu lang (Kopf Sektor 0 ueberschrieben)
+; Korrektur 16 Bytes, Spur neu schreiben, hoechstens 5 Versuche (bis 64 Bytes). Die
+; Korrektur bleibt fuer die Zone stehen.
 
 DSKCNT  = $1c00
 DATA2   = $1c01
@@ -54,8 +64,14 @@ spur    = $0798
 sek     = $0799
 g2      = $079a                 ; 5 Bytes GCR (id2, id1, $0F, $0F) - fuer alle Koepfe gleich
 zone    = $079f
+kor     = $07a0
+fehl    = $07a1
+fehlsp  = $07a2
+versuch = $07a3
+nst     = $07a4
+lbuf    = $07a5                 ; 10 gelesene Bytes
 
-        * = $0400
+        * = $03e0               ; direkt hinter KBUF ($0300-$03D1)
 
 start   sei
         lda SERIAL              ; DATA low = belegt
@@ -67,6 +83,10 @@ start   sei
         sta PCR2
         lda #1
         sta erg
+        lda #0
+        sta kor
+        sta fehl
+        sta fehlsp
         lda DSKCNT              ; Motor schon an (Messung davor)?
         and #$04
         bne mo2
@@ -153,8 +173,10 @@ zz      stx zone
         sta DSKCNT
         jsr koepfe              ; Koepfe bauen (etwa 25-35 ms) = Beruhigungszeit
 
+        lda #5
+        sta versuch
 ; --- Spur schreiben
-        lda #$ce
+wspur   lda #$ce
         sta PCR2
         lda #$ff
         sta DDRA2
@@ -201,16 +223,14 @@ s4      bvc s4
         sta DATA2
         dex
         bne s4
-        lda #$55                ; Datenblock Gruppe 0 ($07 $4B $01 $01)
-        jsr wb
-        lda #$dd
-        jsr wb
-        lda #$b5
-        jsr wb
-        lda #$2d
-        jsr wb
-        lda #$4b
-        jsr wb
+        ldx #0                  ; Datenblock Gruppe 0 ($07 $4B $01 $01)
+g0      bvc g0
+        clv
+        lda gra,x
+        sta DATA2
+        inx
+        cpx #5
+        bne g0
         ldx #63                 ; Gruppen 1-63 ($01 $01 $01 $01)
 s5      bvc s5
         clv
@@ -234,16 +254,14 @@ s5e     bvc s5e
         sta DATA2
         dex
         bne s5
-        lda #$52                ; Gruppe 64 ($01, Pruefsumme $4A, $00 $00)
-        jsr wb
-        lda #$dd
-        jsr wb
-        lda #$a5
-        jsr wb
-        lda #$29
-        jsr wb
-        lda #$4a
-        jsr wb
+        ldx #0                  ; Gruppe 64 ($01, Pruefsumme $4A, $00 $00)
+g6      bvc g6
+        clv
+        lda grc,x
+        sta DATA2
+        inx
+        cpx #5
+        bne g6
         lda #$55                ; Gap nach dem Datenblock (je Zone)
         ldx gap
 s7      bvc s7
@@ -269,8 +287,38 @@ s9      bvc s9
         sta PCR2
         lda #0
         sta DDRA2
-
+        jsr naht                ; A = 0 gut, 1 zu kurz, 2 zu lang, 3 unklar
+        beq sp8
+        sta nst
+        inc kor
+        dec versuch
+        beq sp7
+        lda nst
+        cmp #2
+        beq sp5
+        cmp #1
+        bne sp6
+        lda restl               ; zu kurz - 16 Bytes mehr
+        clc
+        adc #16
+        bcs sp7
+        sta restl
+        jmp sp6
+sp5     lda restl               ; zu lang - 16 Bytes weniger
+        sec
+        sbc #16
+        bcc sp7
+        beq sp7
+        sta restl
+sp6     jmp wspur
+sp7     inc fehl
         lda spur
+        sta fehlsp
+        jmp sp9
+sp8     lda restl               ; bewaehrten Nachlauf fuer die Zone merken
+        ldx zone
+        sta rest,x
+sp9     lda spur
         cmp tief
         beq fertig
         bcc fertig
@@ -296,11 +344,65 @@ ende    lda #36                 ; Spur 18 - dort braucht das DOS die BAM
         cli
         rts
 
-; --- ein Byte schreiben (jsr/rts 12 Takte + 8 - passt auch in Zone 3 mit 26 us je Byte)
-wb      bvc wb
-        clv
-        sta DATA2
+; --- Nahtpruefung, A = Ergebnis (Flags gesetzt)
+naht    lda #0
+        sta nst                 ; 1 = vor Sektor 0 etwas anderes gesehen
+        ldy #4                  ; hoechstens 4 Syncs
+nh1     tya
+        pha
+        jsr lies10
+        pla
+        tay
+        bcs nh8                 ; keine Sync
+        ldx #9                  ; Sektor 0?
+nh2     lda lbuf,x
+        cmp KBUF,x
+        bne nh3
+        dex
+        bpl nh2
+        lda nst                 ; 0 = gut, 1 = zu kurz
         rts
+nh3     ldx #9                  ; Sektor 1?
+nh4     lda lbuf,x
+        cmp KBUF+10,x
+        bne nh5
+        dex
+        bpl nh4
+        lda #2                  ; zu lang
+        rts
+nh5     lda #1
+        sta nst
+        dey
+        bne nh1
+nh8     lda #3
+        rts
+
+; --- naechste Sync abwarten (bis etwa 14 ms), dann 10 Bytes nach lbuf. Carry = keine Sync
+lies10  ldy #6
+        ldx #0
+li1     bit DSKCNT
+        bpl li2
+        dex
+        bne li1
+        dey
+        bne li1
+        sec
+        rts
+li2     lda DATA2
+        clv
+        ldx #0
+li3     bvc li3
+        clv
+        lda DATA2
+        sta lbuf,x
+        inx
+        cpx #10
+        bne li3
+        clc
+        rts
+
+gra     .byt $55,$dd,$b5,$2d,$4b    ; GCR Datenblock Gruppe 0
+grc     .byt $52,$dd,$a5,$29,$4a    ; GCR Datenblock Gruppe 64
 
 ; --- Koepfe der Spur in GCR nach KBUF ($08, Pruefsumme, Sektor, Spur, id2, id1, $0F, $0F)
 koepfe  lda #0

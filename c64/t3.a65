@@ -257,6 +257,31 @@ fo1     jsr zeit
         jsr pzeit
         jsr prt
         .byt " S", 13, 0
+        lda #<$07a0             ; Nahtkorrekturen, Spuren mit Fehler, letzte davon
+        sta dad
+        lda #>$07a0
+        sta dad+1
+        lda #3
+        jsr mrbuf
+        jsr prt
+        .byt "NAHTKORREKTUREN ", 0
+        lda buf
+        jsr pnum8
+        lda #13
+        jsr CHROUT
+        lda buf+1
+        beq fo2
+        jsr prt
+        .byt 18, "SPUREN MIT FEHLER ", 0
+        lda buf+1
+        jsr pnum8
+        jsr prt
+        .byt " (SPUR ", 0
+        lda buf+2
+        jsr pnum8
+        jsr prt
+        .byt ")", 146, 13, 0
+fo2
 
 ; ---------- BAM und Directory
         jsr prt
@@ -379,9 +404,9 @@ fstart  jsr prt
         sta src
         lda #>fmtbin
         sta src+1
-        lda #<$0400
+        lda #<$03e0
         sta dad
-        lda #>$0400
+        lda #>$03e0
         sta dad+1
         lda #<(fmtend-fmtbin)
         sta dlen
@@ -423,9 +448,9 @@ fs1     lda gap,x
 fs2     jsr zeit
         sta t1
         stx t1+1
-        lda #<$0400
+        lda #<$03e0
         sta dad
-        lda #>$0400
+        lda #>$03e0
         sta dad+1
         jsr me
         lda #40
