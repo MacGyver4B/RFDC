@@ -8,6 +8,8 @@ nie im Repo, sondern in `/tmp` (Variable `WORK`).
 | Datei | Zweck |
 |---|---|
 | `runkff.py` | RFDC in VICE mit KFF2-HLE: Launcher, RETURN, Tasten und Diskettenwechsel an Haltepunkten, Bildschirmfotos, Register von C64 und Floppy am Ende |
+| `runbas.py` | Selbststartendes BASIC-Testprogramm in VICE (ohne KFF2): Ende per `POKE 49152`, Bildschirmfoto, Register und Laufwerksspeicher (`DUMP`) |
+| `p64spur/` | Spuren eines P64 dekodieren (Syncs, Koepfe, Datenbloecke; `alle <id1> <id2>` meldet fehlende Koepfe und fremde Reste alter Spuren). C-Teil `p64spur.c` mit VICEs `src/lib/p64/p64.c` bauen (Kopfzeile der Datei) |
 | `d64top64.sh` | D64 → P64 (über G64 und `g64top64` aus docufolder `vice/werkzeuge`) |
 | `pre-commit` | Git-Hook gegen Testdaten und erzeugte Dateien; einrichten mit `cp test/pre-commit .git/hooks/` |
 
