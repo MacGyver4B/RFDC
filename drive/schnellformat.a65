@@ -47,6 +47,7 @@ DDRA2   = $1c03
 PCR2    = $1c0c
 SERIAL  = $1800
 DTRACK  = $22
+MOTLED  = $01ba                 ; Motor/LED vor der Messung (setzt drive/mess.a65)
 
 KBUF    = $0150                 ; erste Kopfhaelfte in GCR, 5 Bytes je Sektor
 
@@ -374,8 +375,9 @@ ende    lda #36                 ; Spur 18 - dort braucht das DOS die BAM
         jsr ms5
         lda #18
         sta DTRACK
-        lda DSKCNT              ; Motor und LED aus
-        and #$f3
+        lda DSKCNT              ; Motor und LED wie beim Start der Messung (das DOS
+        and #$f3                ; fuehrt den Motor selbst - sonst liest es ohne Anlauf)
+        ora MOTLED
         sta DSKCNT
         lda pcralt
         sta PCR2

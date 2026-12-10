@@ -7,6 +7,9 @@
 ;          auf Wunsch alle Sektoren pruefen (U1).
 ; Bauen - xa -o t3.prg [-DTEST=1] t3.a65  (im Verzeichnis mit mess.bin, sf.bin)
 ; TEST  - Fassung fuer VICE ohne Tastenabfragen (Testregel 3), Ende mit Schreiben auf $C000.
+; WERKZEUG - eigenstaendiges Format-Programm (RFDC-FORMAT) - ohne Pruefung aller Sektoren
+;          und ohne Foto-Hinweis; NOCHMAL formatiert mit denselben Einstellungen
+;          (Name, ID, Verify) und fragt nur noch nach der naechsten Diskette.
 
         * = $07ff
         .word $0801             ; Ladeadresse (PRG)
@@ -18,7 +21,11 @@ start   lda #0
         sta $d020
         sta $d021
         jsr prt
+#ifdef WERKZEUG
+        .byt 147, 5, "RFDC SCHNELLFORMAT", 13, 13, 0
+#else
         .byt 147, 5, "RFDC V9 - TEST 3 - SCHNELLFORMAT", 13, 13, 0
+#endif
         ldx #0                  ; Vorgaben
 st1     lda nvor,x
         sta name,x
@@ -63,7 +70,9 @@ st4     jsr prt
         jsr janein
         rol vfy                 ; Carry = J
         jsr prt
-        .byt 13, "ALLE DATEN GEHEN VERLOREN.", 13, "DISKETTE EINLEGEN - FORMATIEREN (J/N)?", 13, 0
+        .byt 13, 0
+runde   jsr prt
+        .byt "ALLE DATEN GEHEN VERLOREN.", 13, "DISKETTE EINLEGEN - FORMATIEREN (J/N)?", 13, 0
         jsr janein
         bcs st5
         rts
@@ -376,6 +385,9 @@ ba2     jsr zeit
         .byt " S", 13, 13, 0
 
 ; ---------- Pruefen
+#ifdef WERKZEUG
+        jmp schluss
+#endif
 #ifndef TEST
         jsr prt
         .byt "ALLE SEKTOREN PRUEFEN (J/N)?", 13, 0
@@ -407,7 +419,35 @@ schluss jsr dclose
         .byt 13, "NOCHMAL (J/N)?", 13, 0
         jsr janein
         bcc sc1
+#ifdef WERKZEUG
+        jsr prt                 ; gleiche Einstellungen, naechste Diskette
+        .byt 147, "RFDC SCHNELLFORMAT", 13, 13, "NAME ", 0
+        ldx #0
+sc2     cpx nlen
+        beq sc3
+        lda name,x
+        jsr CHROUT
+        inx
+        jmp sc2
+sc3     jsr prt
+        .byt "  ID ", 0
+        lda id1
+        jsr CHROUT
+        lda id2
+        jsr CHROUT
+        jsr prt
+        .byt "  VERIFY ", 0
+        lda vfy
+        beq sc4
+        jsr prt
+        .byt "JA", 13, 13, 0
+        jmp runde
+sc4     jsr prt
+        .byt "NEIN", 13, 13, 0
+        jmp runde
+#else
         jmp start
+#endif
 sc1     rts
 #endif
 

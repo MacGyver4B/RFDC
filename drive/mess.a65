@@ -22,7 +22,8 @@ DSKCNT  = $1c00
 DATA2   = $1c01
 DDRA2   = $1c03
 PCR2    = $1c0c
-DTRACK  = $22                   ; Spur laut DOS
+DTRACK  = $22
+MOTLED  = $01ba                 ; Motor/LED beim Start (Bits 2/3 von $1C00)                   ; Spur laut DOS
 
 ziel    = $0600
 erg     = $0601
@@ -56,7 +57,12 @@ st2     sei
         lda #0
         sta erg
         sta flag
-        lda DSKCNT              ; Motor und LED an - zuerst, denn der Stepper
+        lda vonhs               ; erster Aufruf - Motor/LED wie vom DOS hinterlassen merken
+        bne ml0                 ; ($01BA, auch fuer schnellformat.a65 - das DOS fuehrt den
+        lda DSKCNT              ; Motor in $20 und liest sonst ohne Anlauf - Fehler 21)
+        and #$0c
+        sta MOTLED
+ml0     lda DSKCNT              ; Motor und LED an - zuerst, denn der Stepper
         ora #$0c                ; ist nur bei laufendem Motor bestromt
         sta DSKCNT
         ldx #60                 ; etwa 300 ms anlaufen lassen
@@ -168,10 +174,11 @@ fehl    lda #1
 
 ende    lda bleib
         bne en9
-        lda heim                ; zurueck, Motor und LED aus
+        lda heim                ; zurueck, Motor und LED wie vorgefunden
         jsr fahre
         lda DSKCNT
         and #$f3
+        ora MOTLED
         sta DSKCNT
 en9     lda pcralt
         sta PCR2
