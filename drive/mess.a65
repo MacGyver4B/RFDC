@@ -1,0 +1,308 @@
+; RFDC v9 - Drehzahlmessung (Laufwerk 1541/1541-II)
+; Entwurf docufolder pet-iec-bridge/k3-kopierer/ENTWURF-v9.md, 4a
+;
+; M-W nach $0300 (Puffer 0/1), Parameter nach $0600, M-E $0300, Ergebnis ab $0601.
+; Ablauf
+;   Kopf auf Ziel-Halbspur ($0600, 72 = Spur 36, 73 = Spur 36,5)
+;   3 Umdrehungen $55 schreiben, dann genau eine Sync-Marke (5 x $FF)
+;   6 Umlaeufe Sync zu Sync messen, in Schritten zu 105 Takten
+;   Kopf zurueck auf die Spur, auf der das DOS ihn erwartet ($22)
+; Ergebnis
+;   $0601 erg   0 = gemessen, 1 = kein Sync / Zeitueberschreitung
+;   $0602 minb  kuerzester Umlauf als Byte (Schritte - 1785), 0..255 = 320..280 U/min
+;   $0603 maxb  laengster Umlauf als Byte
+;   $0604 flag  Bit 0 = ein Umlauf unter 1785 Schritten (> 320 U/min)
+;               Bit 1 = ein Umlauf ueber 2040 Schritten (< 280 U/min)
+;   $0610..$061b  die 6 Umlaeufe als Schritte (lo, hi), fuer die Auswertung
+; Zeit eines Umlaufs in Takten (1 MHz) = 105 * n + 14 * int(n / 256),
+; Erkennung des Syncs bis 11 Takte spaet, Mittelwert des Fehlers etwa -0,5 Schritt.
+
+DSKCNT  = $1c00
+DATA2   = $1c01
+DDRA2   = $1c03
+PCR2    = $1c0c
+DTRACK  = $22                   ; Spur laut DOS
+
+ziel    = $0600
+erg     = $0601
+minb    = $0602
+maxb    = $0603
+flag    = $0604
+cur     = $0605                 ; aktuelle Halbspur
+heim    = $0606                 ; Halbspur, auf die zurueckgefahren wird
+idx     = $0607
+ch      = $0608                 ; Zaehler hoch
+tmp     = $0609
+pcralt  = $060a
+werte   = $0610
+
+OFFS    = 1785                  ; 320 U/min
+
+        * = $0300
+
+start   sei
+        lda PCR2                ; PCR des DOS merken, am Ende zurueck
+        sta pcralt
+        lda #$ee                ; Lesen, Byte-bereit (SOE) an - wie Kusch
+        sta PCR2
+        lda #0
+        sta erg
+        sta flag
+        lda DTRACK              ; Spur vom DOS gueltig (1..35)?
+        beq bump
+        cmp #36
+        bcs bump
+        asl
+        sta cur
+        sta heim
+        jmp motor
+bump    lda #2                  ; wie das DOS - 45 Spuren nach aussen
+        sta cur
+        sta heim
+        lda #90
+        sta tmp
+bu1     jsr stepab
+        dec tmp
+        bne bu1
+        lda #1
+        sta DTRACK
+
+motor   lda DSKCNT              ; Motor und LED an
+        ora #$0c
+        sta DSKCNT
+        ldx #60                 ; etwa 300 ms anlaufen lassen
+mo1     jsr ms5
+        dex
+        bne mo1
+
+        lda ziel
+        jsr fahre
+        lda DSKCNT              ; Zone 0 (Spur 31 und hoeher)
+        and #$9f
+        sta DSKCNT
+
+; --- schreiben - 75 * 256 Bytes $55 (3 Umdrehungen), dann 5 x $ff
+        lda #$ce                ; CB2 low = Schreiben, SOE an
+        sta PCR2
+        lda #$ff
+        sta DDRA2
+        lda #$55
+        ldx #75
+        ldy #0
+        clv
+wr1     bvc wr1
+        clv
+        sta DATA2
+        dey
+        bne wr1
+        dex
+        bne wr1
+        lda #$ff
+        ldx #5
+wr2     bvc wr2
+        clv
+        sta DATA2
+        dex
+        bne wr2
+wr3     bvc wr3                 ; die letzten Bytes noch hinausschieben
+        clv
+wr4     bvc wr4
+        clv
+        lda #$ee                ; Lesen
+        sta PCR2
+        lda #0
+        sta DDRA2
+
+; --- Bezug - erst ausserhalb eines Syncs, dann Beginn des Syncs
+        ldy #0
+        sty ch
+        jsr phasea
+        bcs fehl
+        ldy #0
+        sty ch
+        jsr phaseb
+        bcs fehl
+
+        lda #0
+        sta idx
+ml      ldy #0                  ; Umlauf messen
+        sty ch
+        jsr ueber               ; den Sync selbst ueberspringen (2 Schritte)
+        jsr phaseb
+        bcs fehl
+        ldx idx
+        tya
+        sta werte,x
+        lda ch
+        sta werte+1,x
+        inx
+        inx
+        stx idx
+        cpx #12
+        bne ml
+
+        jsr auswert
+        jmp ende
+
+fehl    lda #1
+        sta erg
+
+ende    lda heim                ; zurueck, Motor und LED aus
+        jsr fahre
+        lda DSKCNT
+        and #$f3
+        sta DSKCNT
+        lda pcralt
+        sta PCR2
+        cli
+        rts
+
+; --- warten, bis kein Sync anliegt (Takte egal), Zeitgrenze 12 * 256 Schritte
+phasea  ldx #9
+pa1     bit DSKCNT
+        bmi pa9
+        dex
+        bne pa1
+        iny
+        bne phasea
+        inc ch
+        lda ch
+        cmp #12
+        bcc phasea
+        sec
+        rts
+pa9     clc
+        rts
+
+; --- Schritte zu 105 Takten zaehlen bis Sync-Beginn (Y = lo, ch = hi)
+;     Schritt 2 + 8*11 + 10 + 2 + 3 = 105, beim Uebertrag von Y 14 Takte mehr
+phaseb  ldx #9                  ; 2
+pb1     bit DSKCNT              ; 4
+        bpl pb9                 ; 2
+        dex                     ; 2
+        bne pb1                 ; 3 / 2
+        iny                     ; 2
+        bne phaseb              ; 3
+        inc ch                  ; 6
+        lda ch                  ; 4
+        cmp #12                 ; 2
+        bcc phaseb              ; 3
+        sec
+        rts
+pb9     clc
+        rts
+
+; --- Sync ueberspringen - 2 Schritte (210 Takte) mitzaehlen, Sync dauert 160 us
+ueber   ldx #40                 ; 2 + 40*5 - 1 = 201
+ue1     dex
+        bne ue1
+        nop                     ; Rest bis 210 (jsr/rts zaehlen mit)
+        ldy #2
+        rts
+
+; --- kuerzesten/laengsten Umlauf suchen und als Byte ablegen
+auswert ldx #0
+        stx tmp                 ; Index Minimum
+        stx idx                 ; Index Maximum
+        ldx #2
+aw1     ldy tmp                 ; werte(x) < werte(min)?
+        lda werte,x
+        cmp werte,y
+        lda werte+1,x
+        sbc werte+1,y
+        bcs aw2
+        stx tmp
+aw2     ldy idx                 ; werte(x) >= werte(max)?
+        lda werte,x
+        cmp werte,y
+        lda werte+1,x
+        sbc werte+1,y
+        bcc aw3
+        stx idx
+aw3     inx
+        inx
+        cpx #12
+        bne aw1
+        ldx tmp
+        jsr inbyte
+        sta minb
+        ldx idx
+        jsr inbyte
+        sta maxb
+        rts
+
+; --- werte(x) - OFFS als Byte, ausserhalb 0..255 Flag setzen
+inbyte  sec
+        lda werte,x
+        sbc #<OFFS
+        sta tmp
+        lda werte+1,x
+        sbc #>OFFS
+        bcc ib1                 ; kleiner als OFFS
+        bne ib2                 ; 256 und mehr
+        lda tmp
+        rts
+ib1     lda flag
+        ora #1
+        sta flag
+        lda #0
+        rts
+ib2     lda flag
+        ora #2
+        sta flag
+        lda #255
+        rts
+
+; --- Kopf auf Halbspur A fahren
+fahre   sta tmp
+fa1     lda cur
+        cmp tmp
+        beq fa9
+        bcc fa2
+        jsr stepab
+        jmp fa1
+fa2     jsr stepauf
+        jmp fa1
+fa9     ldx #4                  ; 20 ms beruhigen
+fa8     jsr ms5
+        dex
+        bne fa8
+        rts
+
+stepauf inc cur
+        lda DSKCNT
+        tay
+        iny
+        jmp step
+stepab  dec cur
+        lda DSKCNT
+        tay
+        dey
+step    tya
+        and #3
+        sta ztmp
+        lda DSKCNT
+        and #$fc
+        ora ztmp
+        sta DSKCNT
+        txa
+        pha
+        jsr ms5                 ; etwa 5 ms je Halbschritt
+        pla
+        tax
+        rts
+
+ms5     ldy #0                  ; 256 * 20 Takte = 5,1 ms
+m51     nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        dey
+        bne m51
+        rts
+
+ztmp    .byt 0
