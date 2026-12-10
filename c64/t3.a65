@@ -1,5 +1,6 @@
 ; RFDC v9 - Test 3 - Schnellformat (C64, Assembler)
-; Bausteine - c64/drv.inc (Laufwerksverkehr), c64/zahl.inc (Rechnen, Ausgabe),
+; Bausteine - c64/drv.inc (Laufwerksverkehr), c64/geraete.inc (KFF2 und 1541 finden),
+;             c64/zahl.inc (Rechnen, Ausgabe),
 ;             drive/mess.a65 (Messung, bleibt auf Spur 36), drive/schnellformat.a65.
 ; Ablauf - Name/ID, Verify J/N, Schreibschutz, Messung, Gaps (C64), Format 35..1 rueckwaerts
 ;          (Naht und auf Wunsch Verify jeder Spur im Laufwerk),
@@ -17,7 +18,8 @@
         .byt $9e, "2061", 0
 bnext   .word 0
 
-start   lda #0
+start   jsr gstart          ; Ladegeraet merken (vor jedem SETLFS)
+        lda #0
         sta $d020
         sta $d021
         jsr prt
@@ -95,10 +97,13 @@ runde   jsr prt
         rts
 st5
 #endif
-        jsr dopen
+        jsr geraete         ; KFF2 und 1541 suchen (setzt fdev)
+        bcc st5a
+        jmp schluss
+st5a    jsr dopen
         bcc st6
         jsr prt
-        .byt 18, "KEIN LAUFWERK 8", 146, 13, 0
+        .byt 18, "LAUFWERK ANTWORTET NICHT", 146, 13, 0
         jmp schluss
 st6     jsr uhran
         lda #<$1c00             ; Schreibschutz
@@ -340,7 +345,7 @@ fo2
         jsr mwbuf1
         jsr bambau
         lda #2
-        ldx #8
+        ldx fdev
         ldy #2
         jsr SETLFS
         lda #1
@@ -540,7 +545,7 @@ pruefe  jsr prt
         lda #0
         sta nfe
         lda #2
-        ldx #8
+        ldx fdev
         ldy #2
         jsr SETLFS
         lda #1
@@ -949,6 +954,7 @@ nvor    .byt "RFDC TEST", $a0,$a0,$a0,$a0,$a0,$a0,$a0
 raute   .byt "#"
 
 #include "drv.inc"
+#include "geraete.inc"
 #include "zahl.inc"
 
 messbin .bin 0,0,"mess.bin"

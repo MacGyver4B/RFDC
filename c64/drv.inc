@@ -1,4 +1,4 @@
-; RFDC v9 - C64-Seite - Verkehr mit dem Laufwerk (Geraet 8, Befehlskanal 15)
+; RFDC v9 - C64-Seite - Verkehr mit dem Laufwerk (Geraet fdev, Befehlskanal 15)
 ; Baustein fuer RFDC und die Tests. Nur Kernal-Routinen, kein BASIC.
 ;
 ;   dopen            Befehlskanal oeffnen (Carry = Laufwerk fehlt)
@@ -28,7 +28,7 @@ CI2PRA  = $dd00                 ; Bit 7 = DATA (0 = low)
 src     = $fb                   ; Zeiger (2 Bytes)
 
 dopen   lda #15
-        ldx #8
+        ldx fdev
         ldy #15
         jsr SETLFS
         lda #0
@@ -252,6 +252,7 @@ dt2     lda #0
         rts
 
 dcp     = $fd                   ; Zeiger fuer dcmd (2 Bytes)
+fdev    .byt 8                  ; Geraet der 1541 (geraete.inc)
 dad     .word 0
 dlen    .word 0
 dn      .byt 0
