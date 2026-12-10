@@ -1,7 +1,8 @@
 ; RFDC v9 - Test 3 - Schnellformat (C64, Assembler)
 ; Bausteine - c64/drv.inc (Laufwerksverkehr), c64/zahl.inc (Rechnen, Ausgabe),
 ;             drive/mess.a65 (Messung, bleibt auf Spur 36), drive/schnellformat.a65.
-; Ablauf - Name/ID, Schreibschutz, Messung, Gaps (C64), Format 35..1 rueckwaerts,
+; Ablauf - Name/ID, Verify J/N, Schreibschutz, Messung, Gaps (C64), Format 35..1 rueckwaerts
+;          (Naht und auf Wunsch Verify jeder Spur im Laufwerk),
 ;          BAM und Directory ueber das DOS (I0, Kennung 'A' setzen, U2), Zeiten,
 ;          auf Wunsch alle Sektoren pruefen (U1).
 ; Bauen - xa -o t3.prg [-DTEST=1] t3.a65  (im Verzeichnis mit mess.bin, sf.bin)
@@ -56,6 +57,12 @@ st3     jsr prt
         lda ebuf+1
         sta id2
 st4     jsr prt
+        .byt 13, "VERIFY JEDER SPUR (J/N)?", 13, 0
+        lda #0
+        sta vfy
+        jsr janein
+        rol vfy                 ; Carry = J
+        jsr prt
         .byt 13, "ALLE DATEN GEHEN VERLOREN.", 13, "DISKETTE EINLEGEN - FORMATIEREN (J/N)?", 13, 0
         jsr janein
         bcs st5
@@ -258,11 +265,11 @@ fo1     jsr zeit
         jsr pzeit
         jsr prt
         .byt " S", 13, 0
-        lda #<$07a0             ; Nahtkorrekturen, Spuren mit Fehler, letzte davon
+        lda #<$07f3             ; Nahtkorrekturen, Spuren mit Fehler, letzte, Verify-Wiederholungen
         sta dad
-        lda #>$07a0
+        lda #>$07f3
         sta dad+1
-        lda #3
+        lda #4
         jsr mrbuf
         jsr prt
         .byt "NAHTKORREKTUREN ", 0
@@ -270,7 +277,15 @@ fo1     jsr zeit
         jsr pnum8
         lda #13
         jsr CHROUT
-        lda buf+1
+        lda vfy
+        beq fo1b
+        jsr prt
+        .byt "VERIFY OK, WIEDERHOLUNGEN ", 0
+        lda buf+3
+        jsr pnum8
+        lda #13
+        jsr CHROUT
+fo1b    lda buf+1
         beq fo2
         jsr prt
         .byt 18, "SPUREN MIT FEHLER ", 0
@@ -405,9 +420,9 @@ fstart  jsr prt
         sta src
         lda #>fmtbin
         sta src+1
-        lda #<$03e0
+        lda #<$0300
         sta dad
-        lda #>$03e0
+        lda #>$0300
         sta dad+1
         lda #<(fmtend-fmtbin)
         sta dlen
@@ -433,11 +448,13 @@ fs1     lda gap,x
         sta src
         lda #>pbuf
         sta src+1
-        lda #<$0780
+        lda #<$07e0
         sta dad
-        lda #>$0780
+        lda #>$07e0
         sta dad+1
-        lda #17
+        lda vfy                 ; Verify an/aus
+        sta pbuf+17
+        lda #18
         sta dlen
         lda #0
         sta dlen+1
@@ -449,9 +466,9 @@ fs1     lda gap,x
 fs2     jsr zeit
         sta t1
         stx t1+1
-        lda #<$03e0
+        lda #<$0300
         sta dad
-        lda #>$03e0
+        lda #>$0300
         sta dad+1
         jsr me
         lda #40
@@ -901,5 +918,6 @@ nmin    .word 0
 nmax    .word 0
 werte   .dsb 12,0
 buf     .dsb 8,0
-pbuf    .dsb 17,0
+pbuf    .dsb 18,0
+vfy     .byt 1
 bam     .dsb 256,0

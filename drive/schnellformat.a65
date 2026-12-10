@@ -3,7 +3,7 @@
 ; Baustein fuer RFDC, Test T3. Vorher misst drive/mess.a65 (Option bleiben),
 ; die Gaps rechnet der C64 (c64/gaps.a65).
 ;
-; M-W nach $03E0, Parameter nach $0780, M-E $03E0.
+; M-W nach $0300, Parameter nach $07E0, M-E $0300.
 ; Waehrend des Laufs zieht das Laufwerk DATA auf low (belegt), am Ende frei.
 ; Der C64 fragt nur die Leitung ab (kein ATN waehrend des Laufs).
 ;
@@ -14,22 +14,32 @@
 ; Datenblock wie DOS ($4B, 255 x $01) - in GCR drei feste Muster, kein Puffer.
 ; Danach Kopf auf Spur 18 (fuer BAM und Directory), $22 = 18.
 ;
+;
+; Speicher - Code $0300-$07DF, Parameter/Ergebnis $07E0-$07FF, Koepfe (KBUF, nur erste
+; Haelfte - 5 GCR-Bytes je Sektor, die zweite ist fuer alle gleich) $0150-$01B8 und interne
+; Variablen $01C0-$01FF - oberhalb des DOS-Stacks ($0100-$0145) im GCR-Ueberlauf, den das
+; DOS nur beim Kodieren benutzt (das Modul ruft es nicht auf).
+;
 ; Parameter
-;   $0780 hoch   erste Spur (35), $0781 tief - letzte Spur (1); hoch = 0 - nur Kopf auf 18, Motor aus
-;   $0782 id1, $0783 id2 (wie DOS $12/$13, im Kopf steht id2 vor id1)
-;   $0784 gaps[4], $0788 vor[4], $078C rest[4] (Index Zone 0..3, 3 = Spur 1-17)
-;   $0790 Halbspur, auf der der Kopf steht (0 = unbekannt, dann Anschlag)
+;   $07E0 hoch   erste Spur (35), $07E1 tief - letzte Spur (1); hoch = 0 - nur Kopf auf 18, Motor aus
+;   $07E2 id1, $07E3 id2 (wie DOS $12/$13, im Kopf steht id2 vor id1)
+;   $07E4 gaps[4], $07E8 vor[4], $07EC rest[4] (Index Zone 0..3, 3 = Spur 1-17)
+;   $07F0 Halbspur, auf der der Kopf steht (0 = unbekannt, dann Anschlag)
+;   $07F1 Verify - 1 = jede Spur nach dem Schreiben gegen die GCR-Daten pruefen
 ;   (Nachlauf wird je Zone durch die Nahtpruefung nachgefuehrt und bleibt dort stehen)
-; Ergebnis $0791 - 0 = fertig
-;   $07A0 Nahtkorrekturen (neu geschriebene Spuren), $07A1 Spuren mit Fehler, $07A2 letzte davon
+; Ergebnis
+;   $07F2 0 = fertig, $07F3 Nahtkorrekturen, $07F4 Spuren mit Fehler, $07F5 letzte davon,
+;   $07F6 Verify-Wiederholungen
 ;
 ; Nahtpruefung - nach dem Schreiben laeuft die Naht (Ende Nachlauf / Vorlauf) als Naechstes
 ; unter dem Kopf durch. Die naechsten Syncs werden gelesen
 ;   erster Kopf = Sektor 0                  -> in Ordnung
 ;   vorher etwas anderes, dann Sektor 0     -> Nachlauf zu kurz (Rest der alten Spur)
 ;   Sektor 1 ohne Sektor 0 davor            -> Nachlauf zu lang (Kopf Sektor 0 ueberschrieben)
-; Korrektur 16 Bytes, Spur neu schreiben, hoechstens 5 Versuche (bis 64 Bytes). Die
-; Korrektur bleibt fuer die Zone stehen.
+; Korrektur 16 Bytes, Spur neu schreiben. Die Korrektur bleibt fuer die Zone stehen.
+; Verify ist dieselbe Routine - nach dem Kopf von Sektor 0 in derselben Umdrehung weiter,
+; alle Koepfe und Datenbloecke (feste GCR-Muster) Byte fuer Byte. Fehler - neu schreiben.
+; Naht und Verify teilen sich 5 Schreibversuche je Spur.
 
 DSKCNT  = $1c00
 DATA2   = $1c01
@@ -38,40 +48,43 @@ PCR2    = $1c0c
 SERIAL  = $1800
 DTRACK  = $22
 
-KBUF    = $0300                 ; Koepfe in GCR, 10 Bytes je Sektor
+KBUF    = $0150                 ; erste Kopfhaelfte in GCR, 5 Bytes je Sektor
 
 ; Zeropage (DOS-Kopfpuffer, waehrend des Laufs frei)
 r0      = $16                   ; 40-Bit-Schieberegister fuer GCR, r0 = erstes Byte
 q0      = $1b                   ; 4 Rohbytes
 ptr     = $30                   ; Index in KBUF
 
-hoch    = $0780
-tief    = $0781
-id1     = $0782
-id2     = $0783
-gaps    = $0784
-vor     = $0788
-rest    = $078c
-cur     = $0790
-erg     = $0791
-tmp     = $0792
-pcralt  = $0793
-nsek    = $0794
-gap     = $0795
-vorl    = $0796
-restl   = $0797
-spur    = $0798
-sek     = $0799
-g2      = $079a                 ; 5 Bytes GCR (id2, id1, $0F, $0F) - fuer alle Koepfe gleich
-zone    = $079f
-kor     = $07a0
-fehl    = $07a1
-fehlsp  = $07a2
-versuch = $07a3
-nst     = $07a4
-lbuf    = $07a5                 ; 10 gelesene Bytes
+hoch    = $07e0
+tief    = $07e1
+id1     = $07e2
+id2     = $07e3
+gaps    = $07e4
+vor     = $07e8
+rest    = $07ec
+cur     = $07f0
+vfy     = $07f1
+erg     = $07f2
+kor     = $07f3
+fehl    = $07f4
+fehlsp  = $07f5
+vkor    = $07f6
 
-        * = $03e0               ; direkt hinter KBUF ($0300-$03D1)
+tmp     = $01c0
+pcralt  = $01c1
+nsek    = $01c2
+gap     = $01c3
+vorl    = $01c4
+restl   = $01c5
+spur    = $01c6
+sek     = $01c7
+g2      = $01c8                 ; 5 Bytes GCR (id2, id1, $0F, $0F) - fuer alle Koepfe gleich
+zone    = $01cd
+versuch = $01ce
+nst     = $01cf
+lbuf    = $01d0                 ; 10 gelesene Bytes
+
+        * = $0300
 
 start   sei
         lda SERIAL              ; DATA low = belegt
@@ -87,6 +100,7 @@ start   sei
         sta kor
         sta fehl
         sta fehlsp
+        sta vkor
         lda DSKCNT              ; Motor schon an (Messung davor)?
         and #$04
         bne mo2
@@ -176,7 +190,19 @@ zz      stx zone
         lda #5
         sta versuch
 ; --- Spur schreiben
-wspur   lda #$ce
+wspur
+#ifdef FEHLERTEST
+        lda #$52                ; Test - Spur 20, erster Versuch - falsches Datenbyte
+        ldx spur
+        cpx #20
+        bne ft1
+        ldx versuch
+        cpx #5
+        bne ft1
+        lda #$56
+ft1     sta s5w+1
+#endif
+        lda #$ce
         sta PCR2
         lda #$ff
         sta DDRA2
@@ -199,7 +225,7 @@ s1      bvc s1
         sta DATA2
         dex
         bne s1
-        ldx #10                 ; Kopf
+        ldx #5                  ; Kopf - erste Haelfte
         ldy ptr
 s2      bvc s2
         clv
@@ -209,6 +235,14 @@ s2      bvc s2
         dex
         bne s2
         sty ptr
+        ldx #0                  ; zweite Haelfte (id2, id1, $0F, $0F)
+s2b     bvc s2b
+        clv
+        lda g2,x
+        sta DATA2
+        inx
+        cpx #5
+        bne s2b
         lda #$55                ; 8 x Gap nach dem Kopf
         ldx #8
 s3      bvc s3
@@ -234,7 +268,7 @@ g0      bvc g0
         ldx #63                 ; Gruppen 1-63 ($01 $01 $01 $01)
 s5      bvc s5
         clv
-        lda #$52
+s5w     lda #$52
         sta DATA2
 s5b     bvc s5b
         clv
@@ -287,13 +321,17 @@ s9      bvc s9
         sta PCR2
         lda #0
         sta DDRA2
-        jsr naht                ; A = 0 gut, 1 zu kurz, 2 zu lang, 3 unklar
-        beq sp8
+        jsr pruefe              ; 0 gut, 1 zu kurz, 2 zu lang, 3 unklar, 4 Verify
+        beq sp8a
         sta nst
-        inc kor
         dec versuch
         beq sp7
         lda nst
+        cmp #4
+        bne sp4
+        inc vkor                ; Verify - gleich noch einmal
+        jmp wspur
+sp4     inc kor
         cmp #2
         beq sp5
         cmp #1
@@ -304,18 +342,21 @@ s9      bvc s9
         bcs sp7
         sta restl
         jmp sp6
-sp5     lda restl               ; zu lang - 16 Bytes weniger
-        sec
+sp5     lda restl               ; zu lang - 16 Bytes weniger, hoechstens bis 1
+        cmp #2
+        bcc sp7                 ; schon 1 - nicht mehr kuerzer
         sbc #16
-        bcc sp7
-        beq sp7
-        sta restl
+        bcs sp5b
+        lda #1
+sp5b    bne sp5c
+        lda #1
+sp5c    sta restl
 sp6     jmp wspur
 sp7     inc fehl
         lda spur
         sta fehlsp
         jmp sp9
-sp8     lda restl               ; bewaehrten Nachlauf fuer die Zone merken
+sp8a    lda restl               ; bewaehrten Nachlauf fuer die Zone merken
         ldx zone
         sta rest,x
 sp9     lda spur
@@ -344,38 +385,131 @@ ende    lda #36                 ; Spur 18 - dort braucht das DOS die BAM
         cli
         rts
 
-; --- Nahtpruefung, A = Ergebnis (Flags gesetzt)
-naht    lda #0
+; --- Naht und Verify in einer Umdrehung, A = Ergebnis (Flags gesetzt)
+;     0 gut, 1 Nachlauf zu kurz, 2 zu lang, 3 unklar, 4 Verify-Abweichung
+pruefe  lda #0
         sta nst                 ; 1 = vor Sektor 0 etwas anderes gesehen
-        ldy #4                  ; hoechstens 4 Syncs
-nh1     tya
-        pha
-        jsr lies10
-        pla
-        tay
-        bcs nh8                 ; keine Sync
-        ldx #9                  ; Sektor 0?
-nh2     lda lbuf,x
-        cmp KBUF,x
-        bne nh3
-        dex
-        bpl nh2
-        lda nst                 ; 0 = gut, 1 = zu kurz
-        rts
-nh3     ldx #9                  ; Sektor 1?
-nh4     lda lbuf,x
-        cmp KBUF+10,x
+        lda #4                  ; hoechstens 4 Syncs bis Sektor 0
+        sta sek
+nh1     jsr lies10
+        bcs nh8
+        ldy #0                  ; Sektor 0?
+        jsr kopfgl
+        beq nh6
+        ldy #5                  ; Sektor 1?
+        jsr kopfgl
         bne nh5
-        dex
-        bpl nh4
         lda #2                  ; zu lang
         rts
 nh5     lda #1
         sta nst
-        dey
+        dec sek
         bne nh1
 nh8     lda #3
         rts
+nh6     lda nst                 ; Sektor 0 gefunden - zu kurz?
+        bne nh7
+        lda vfy
+        bne vf
+nh7     rts
+; Verify - weiter mit Datenblock 0, dann Kopf 1, Datenblock 1 ...
+vf      lda #0
+        sta sek
+        lda #5
+        sta ptr
+        jmp pd
+pk      jsr lies10
+        bcs pf
+        ldy ptr
+        jsr kopfgl
+        bne pf
+        lda ptr
+        clc
+        adc #5
+        sta ptr
+pd      ldy #6                  ; Sync des Datenblocks (bis etwa 14 ms)
+        ldx #0
+pd1     bit DSKCNT
+        bpl pd2
+        dex
+        bne pd1
+        dey
+        bne pd1
+pf      lda #4
+        rts
+pd2     lda DATA2
+        clv
+        ldx #0                  ; Gruppe 0
+pd3     bvc pd3
+        clv
+        lda DATA2
+        cmp gra,x
+        bne pf
+        inx
+        cpx #5
+        bne pd3
+        ldx #63                 ; Gruppen 1-63
+pd4     bvc pd4
+        clv
+        lda DATA2
+        cmp #$52
+        bne pf
+pd5     bvc pd5
+        clv
+        lda DATA2
+        cmp #$d4
+        bne pf
+pd6     bvc pd6
+        clv
+        lda DATA2
+        cmp #$b5
+        bne pf
+pd7     bvc pd7
+        clv
+        lda DATA2
+        cmp #$2d
+        bne pf
+pd8     bvc pd8
+        clv
+        lda DATA2
+        cmp #$4b
+        bne pf
+        dex
+        bne pd4
+        ldx #0                  ; Gruppe 64
+pd9     bvc pd9
+        clv
+        lda DATA2
+        cmp grc,x
+        bne pf
+        inx
+        cpx #5
+        bne pd9
+        inc sek
+        lda sek
+        cmp nsek
+        bcs pz
+        jmp pk
+pz      lda #0
+        rts
+
+; --- lbuf mit Kopf vergleichen - KBUF ab Y (5 Bytes), dann g2. Z = gleich
+kopfgl  ldx #0
+kg1     lda lbuf,x
+        cmp KBUF,y
+        bne kg9
+        iny
+        inx
+        cpx #5
+        bne kg1
+        ldx #0
+kg2     lda lbuf+5,x
+        cmp g2,x
+        bne kg9
+        inx
+        cpx #5
+        bne kg2
+kg9     rts
 
 ; --- naechste Sync abwarten (bis etwa 14 ms), dann 10 Bytes nach lbuf. Carry = keine Sync
 lies10  ldy #6
@@ -404,7 +538,7 @@ li3     bvc li3
 gra     .byt $55,$dd,$b5,$2d,$4b    ; GCR Datenblock Gruppe 0
 grc     .byt $52,$dd,$a5,$29,$4a    ; GCR Datenblock Gruppe 64
 
-; --- Koepfe der Spur in GCR nach KBUF ($08, Pruefsumme, Sektor, Spur, id2, id1, $0F, $0F)
+; --- erste Kopfhaelften der Spur in GCR nach KBUF ($08, Pruefsumme, Sektor, Spur)
 koepfe  lda #0
         sta sek
         sta ptr
@@ -428,13 +562,6 @@ kf2     lda r0,x
         inx
         cpx #5
         bne kf2
-        ldx #0
-kf3     lda g2,x
-        sta KBUF,y
-        iny
-        inx
-        cpx #5
-        bne kf3
         sty ptr
         inc sek
         lda sek
@@ -525,4 +652,4 @@ m51     nop
         rts
 
 ztmp    .byt 0
-ende_code               ; muss unter $0780 bleiben (Pruefung im Bauskript)
+ende_code               ; muss unter $07E0 bleiben (Pruefung im Bauskript)
