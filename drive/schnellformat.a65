@@ -1,0 +1,426 @@
+; RFDC v9 - Schnellformat (Laufwerk 1541/1541-II)
+; Entwurf docufolder pet-iec-bridge/k3-kopierer/ENTWURF-v9.md, 4c/4d
+; Baustein fuer RFDC, Test T3. Vorher misst drive/mess.a65 (Option bleiben),
+; die Gaps rechnet der C64 (c64/gaps.a65).
+;
+; M-W nach $0400, Parameter nach $0780, M-E $0400.
+; Waehrend des Laufs zieht das Laufwerk DATA auf low (belegt), am Ende frei.
+; Der C64 fragt nur die Leitung ab (kein ATN waehrend des Laufs).
+;
+; Spuren hoch..tief rueckwaerts (35..1 - die Messung endet neben Spur 35).
+; Je Spur - Kopf fahren, Koepfe in GCR bauen (= Beruhigungszeit), eine Umdrehung
+; schreiben - Vorlauf $55, je Sektor 5 Sync, 10 Kopf, 8 x $55, 5 Sync,
+; Datenblock, Gap, zum Schluss Nachlauf bis in den eigenen Vorlauf.
+; Datenblock wie DOS ($4B, 255 x $01) - in GCR drei feste Muster, kein Puffer.
+; Danach Kopf auf Spur 18 (fuer BAM und Directory), $22 = 18.
+;
+; Parameter
+;   $0780 hoch   erste Spur (35), $0781 tief - letzte Spur (1); hoch = 0 - nur Kopf auf 18, Motor aus
+;   $0782 id1, $0783 id2 (wie DOS $12/$13, im Kopf steht id2 vor id1)
+;   $0784 gaps[4], $0788 vor[4], $078C rest[4] (Index Zone 0..3, 3 = Spur 1-17)
+;   $0790 Halbspur, auf der der Kopf steht (0 = unbekannt, dann Anschlag)
+; Ergebnis $0791 - 0 = fertig
+
+DSKCNT  = $1c00
+DATA2   = $1c01
+DDRA2   = $1c03
+PCR2    = $1c0c
+SERIAL  = $1800
+DTRACK  = $22
+
+KBUF    = $0300                 ; Koepfe in GCR, 10 Bytes je Sektor
+
+; Zeropage (DOS-Kopfpuffer, waehrend des Laufs frei)
+r0      = $16                   ; 40-Bit-Schieberegister fuer GCR, r0 = erstes Byte
+q0      = $1b                   ; 4 Rohbytes
+ptr     = $30                   ; Index in KBUF
+
+hoch    = $0780
+tief    = $0781
+id1     = $0782
+id2     = $0783
+gaps    = $0784
+vor     = $0788
+rest    = $078c
+cur     = $0790
+erg     = $0791
+tmp     = $0792
+pcralt  = $0793
+nsek    = $0794
+gap     = $0795
+vorl    = $0796
+restl   = $0797
+spur    = $0798
+sek     = $0799
+g2      = $079a                 ; 5 Bytes GCR (id2, id1, $0F, $0F) - fuer alle Koepfe gleich
+zone    = $079f
+
+        * = $0400
+
+start   sei
+        lda SERIAL              ; DATA low = belegt
+        ora #$02
+        sta SERIAL
+        lda PCR2
+        sta pcralt
+        lda #$ee
+        sta PCR2
+        lda #1
+        sta erg
+        lda DSKCNT              ; Motor schon an (Messung davor)?
+        and #$04
+        bne mo2
+        lda DSKCNT              ; Motor zuerst - der Stepper ist nur bei
+        ora #$0c                ; laufendem Motor bestromt
+        sta DSKCNT
+        ldx #60                 ; etwa 300 ms anlaufen lassen
+mo1     jsr ms5
+        dex
+        bne mo1
+mo2     lda cur                 ; Kopfposition bekannt?
+        bne fmt
+        lda DSKCNT              ; wie das DOS ($F37C) - Phase 0, dann ein Vielfaches
+        and #$fc                ; von 4 Halbschritten nach aussen - danach passt die
+        sta DSKCNT              ; Phase zu Spur 1 (Phase 0)
+        jsr ms5
+        jsr ms5
+        jsr ms5
+        jsr ms5
+        lda #88
+        sta tmp
+bu1     jsr stepab
+        dec tmp
+        bne bu1
+        lda #2                  ; erst jetzt - stepab zaehlt cur mit herunter
+        sta cur
+
+; ======================= Formatieren =======================
+fmt     lda hoch                ; hoch = 0 - nur auf Spur 18 fahren, Motor aus
+        bne fm0
+        jmp fertig
+fm0     lda id2                 ; zweite Kopfhaelfte - fuer alle gleich
+        sta q0
+        lda id1
+        sta q0+1
+        lda #$0f
+        sta q0+2
+        sta q0+3
+        jsr enc4
+        ldx #4
+fg1     lda r0,x
+        sta g2,x
+        dex
+        bpl fg1
+        lda hoch
+        sta spur
+
+sp1     lda spur                ; Kopf fahren (ohne Beruhigung)
+        asl
+        jsr fahre
+        lda spur                ; Zone und Sektoren
+        ldx #0
+        ldy #17
+        cmp #31
+        bcs zz
+        inx
+        iny
+        cmp #25
+        bcs zz
+        inx
+        iny
+        cmp #18
+        bcs zz
+        inx
+        ldy #21
+zz      stx zone
+        sty nsek
+        lda gaps,x
+        sta gap
+        lda vor,x
+        sta vorl
+        lda rest,x
+        sta restl
+        txa
+        asl
+        asl
+        asl
+        asl
+        asl
+        sta tmp
+        lda DSKCNT
+        and #$9f
+        ora tmp
+        sta DSKCNT
+        jsr koepfe              ; Koepfe bauen (etwa 25-35 ms) = Beruhigungszeit
+
+; --- Spur schreiben
+        lda #$ce
+        sta PCR2
+        lda #$ff
+        sta DDRA2
+        lda #0
+        sta ptr
+        lda nsek
+        sta sek
+        lda #$55                ; Vorlauf - hier endet spaeter der Nachlauf
+        ldx vorl
+        clv
+v1      bvc v1
+        clv
+        sta DATA2
+        dex
+        bne v1
+sk      lda #$ff                ; 5 x Sync
+        ldx #5
+s1      bvc s1
+        clv
+        sta DATA2
+        dex
+        bne s1
+        ldx #10                 ; Kopf
+        ldy ptr
+s2      bvc s2
+        clv
+        lda KBUF,y
+        sta DATA2
+        iny
+        dex
+        bne s2
+        sty ptr
+        lda #$55                ; 8 x Gap nach dem Kopf
+        ldx #8
+s3      bvc s3
+        clv
+        sta DATA2
+        dex
+        bne s3
+        lda #$ff                ; 5 x Sync
+        ldx #5
+s4      bvc s4
+        clv
+        sta DATA2
+        dex
+        bne s4
+        lda #$55                ; Datenblock Gruppe 0 ($07 $4B $01 $01)
+        jsr wb
+        lda #$dd
+        jsr wb
+        lda #$b5
+        jsr wb
+        lda #$2d
+        jsr wb
+        lda #$4b
+        jsr wb
+        ldx #63                 ; Gruppen 1-63 ($01 $01 $01 $01)
+s5      bvc s5
+        clv
+        lda #$52
+        sta DATA2
+s5b     bvc s5b
+        clv
+        lda #$d4
+        sta DATA2
+s5c     bvc s5c
+        clv
+        lda #$b5
+        sta DATA2
+s5d     bvc s5d
+        clv
+        lda #$2d
+        sta DATA2
+s5e     bvc s5e
+        clv
+        lda #$4b
+        sta DATA2
+        dex
+        bne s5
+        lda #$52                ; Gruppe 64 ($01, Pruefsumme $4A, $00 $00)
+        jsr wb
+        lda #$dd
+        jsr wb
+        lda #$a5
+        jsr wb
+        lda #$29
+        jsr wb
+        lda #$4a
+        jsr wb
+        lda #$55                ; Gap nach dem Datenblock (je Zone)
+        ldx gap
+s7      bvc s7
+        clv
+        sta DATA2
+        dex
+        bne s7
+        dec sek
+        beq s7z
+        jmp sk
+s7z
+        ldx restl               ; Nachlauf - ueberschreibt den Rest der alten Spur
+r1      bvc r1
+        clv
+        sta DATA2
+        dex
+        bne r1
+s8      bvc s8                  ; letzte Bytes hinausschieben
+        clv
+s9      bvc s9
+        clv
+        lda #$ee
+        sta PCR2
+        lda #0
+        sta DDRA2
+
+        lda spur
+        cmp tief
+        beq fertig
+        bcc fertig
+        dec spur
+        jmp sp1
+
+fertig  lda #0
+        sta erg
+
+ende    lda #36                 ; Spur 18 - dort braucht das DOS die BAM
+        jsr fahre
+        jsr ms5
+        lda #18
+        sta DTRACK
+        lda DSKCNT              ; Motor und LED aus
+        and #$f3
+        sta DSKCNT
+        lda pcralt
+        sta PCR2
+        lda SERIAL              ; DATA frei = fertig
+        and #$fd
+        sta SERIAL
+        cli
+        rts
+
+; --- ein Byte schreiben (jsr/rts 12 Takte + 8 - passt auch in Zone 3 mit 26 us je Byte)
+wb      bvc wb
+        clv
+        sta DATA2
+        rts
+
+; --- Koepfe der Spur in GCR nach KBUF ($08, Pruefsumme, Sektor, Spur, id2, id1, $0F, $0F)
+koepfe  lda #0
+        sta sek
+        sta ptr
+kf1     lda #$08
+        sta q0
+        lda sek
+        sta q0+2
+        lda spur
+        sta q0+3
+        lda sek
+        eor spur
+        eor id1
+        eor id2
+        sta q0+1
+        jsr enc4
+        ldy ptr
+        ldx #0
+kf2     lda r0,x
+        sta KBUF,y
+        iny
+        inx
+        cpx #5
+        bne kf2
+        ldx #0
+kf3     lda g2,x
+        sta KBUF,y
+        iny
+        inx
+        cpx #5
+        bne kf3
+        sty ptr
+        inc sek
+        lda sek
+        cmp nsek
+        bcc kf1
+        rts
+
+; --- 4 Bytes q0..q3 nach GCR in r0..r4
+enc4    ldy #0
+en1     lda q0,y
+        lsr
+        lsr
+        lsr
+        lsr
+        jsr en5
+        lda q0,y
+        and #$0f
+        jsr en5
+        iny
+        cpy #4
+        bne en1
+        rts
+en5     tax
+        lda gcrtab,x
+        asl
+        asl
+        asl
+        ldx #5
+en6     asl
+        rol r0+4
+        rol r0+3
+        rol r0+2
+        rol r0+1
+        rol r0
+        dex
+        bne en6
+        rts
+
+gcrtab  .byt $0a,$0b,$12,$13,$0e,$0f,$16,$17,$09,$19,$1a,$1b,$0d,$1d,$1e,$15
+
+; ======================= Kopf =======================
+; A = Halbspur, ohne Beruhigung
+fahre   sta tmp
+fa1     lda cur
+        cmp tmp
+        beq fa9
+        bcc fa2
+        jsr stepab
+        jmp fa1
+fa2     jsr stepauf
+        jmp fa1
+fa9     rts
+
+stepauf inc cur
+        lda DSKCNT
+        tay
+        iny
+        jmp step
+stepab  dec cur
+        lda DSKCNT
+        tay
+        dey
+step    tya
+        and #3
+        sta ztmp
+        lda DSKCNT
+        and #$fc
+        ora ztmp
+        sta DSKCNT
+        txa
+        pha
+        jsr ms5
+        pla
+        tax
+        rts
+
+ms5     ldy #0                  ; etwa 5 ms
+m51     nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        nop
+        dey
+        bne m51
+        rts
+
+ztmp    .byt 0
+ende_code               ; muss unter $0780 bleiben (Pruefung im Bauskript)

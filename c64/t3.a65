@@ -1,0 +1,850 @@
+; RFDC v9 - Test 3 - Schnellformat (C64, Assembler)
+; Bausteine - c64/drv.inc (Laufwerksverkehr), c64/zahl.inc (Rechnen, Ausgabe),
+;             drive/mess.a65 (Messung, bleibt auf Spur 36), drive/schnellformat.a65.
+; Ablauf - Name/ID, Schreibschutz, Messung, Gaps (C64), Format 35..1 rueckwaerts,
+;          BAM und Directory ueber das DOS (I0, Kennung 'A' setzen, U2), Zeiten,
+;          auf Wunsch alle Sektoren pruefen (U1).
+; Bauen - xa -o t3.prg [-DTEST=1] t3.a65  (im Verzeichnis mit mess.bin, sf.bin)
+; TEST  - Fassung fuer VICE ohne Tastenabfragen (Testregel 3), Ende mit Schreiben auf $C000.
+
+        * = $07ff
+        .word $0801             ; Ladeadresse (PRG)
+        .word bnext, 10
+        .byt $9e, "2061", 0
+bnext   .word 0
+
+start   lda #0
+        sta $d020
+        sta $d021
+        jsr prt
+        .byt 147, 5, "RFDC V9 - TEST 3 - SCHNELLFORMAT", 13, 13, 0
+        ldx #0                  ; Vorgaben
+st1     lda nvor,x
+        sta name,x
+        inx
+        cpx #16
+        bne st1
+        lda #9
+        sta nlen
+        lda #"9"
+        sta id1
+        lda #"R"
+        sta id2
+#ifndef TEST
+        jsr prt
+        .byt "NAME (RETURN = RFDC TEST)", 13, 0
+        lda #16
+        jsr eingabe
+        lda elen
+        beq st3
+        sta nlen
+        ldx #0
+st2     lda ebuf,x
+        sta name,x
+        inx
+        cpx elen
+        bne st2
+st3     jsr prt
+        .byt 13, "ID (RETURN = 9R)", 13, 0
+        lda #2
+        jsr eingabe
+        lda elen
+        cmp #2
+        bne st4
+        lda ebuf
+        sta id1
+        lda ebuf+1
+        sta id2
+st4     jsr prt
+        .byt 13, "ALLE DATEN GEHEN VERLOREN.", 13, "DISKETTE EINLEGEN - FORMATIEREN (J/N)?", 13, 0
+        jsr janein
+        bcs st5
+        rts
+st5
+#endif
+        jsr dopen
+        bcc st6
+        jsr prt
+        .byt 18, "KEIN LAUFWERK 8", 146, 13, 0
+        jmp schluss
+st6     lda #<$1c00             ; Schreibschutz
+        sta dad
+        lda #>$1c00
+        sta dad+1
+        jsr mrbuf1
+        lda buf
+        and #$10
+        bne st7
+        jsr prt
+        .byt 18, "SCHREIBGESCHUETZT", 146, 13, 0
+        jmp schluss
+
+st7     jsr zeit
+        sta t0
+        stx t0+1
+
+; ---------- Messung
+        jsr prt
+        .byt "LADE LAUFWERKSCODE ...", 13, 0
+        lda #1                  ; bleib = 1, vonhs = 0 (in der Kopie im C64)
+        sta messbin+3
+        lda #0
+        sta messbin+4
+        lda #<messbin
+        sta src
+        lda #>messbin
+        sta src+1
+        lda #<$0300
+        sta dad
+        lda #>$0300
+        sta dad+1
+        lda #<(messend-messbin)
+        sta dlen
+        lda #>(messend-messbin)
+        sta dlen+1
+        jsr mw
+        lda #72
+        sta hs
+ms1     jsr prt
+        .byt "MESSUNG AUF HALBSPUR ", 0
+        lda hs
+        jsr pnum8
+        jsr prt
+        .byt " ...", 13, 0
+        lda hs                  ; ziel ($0600)
+        sta buf
+        lda #<$0600
+        ldx #>$0600
+        jsr mwbuf1
+        lda #<$0300
+        sta dad
+        lda #>$0300
+        sta dad+1
+        jsr me
+        lda #10
+        jsr warte
+        bcc ms2
+        jmp lwfehl
+ms2     lda #<$0601             ; erg, minb, maxb, flag
+        sta dad
+        lda #>$0601
+        sta dad+1
+        lda #4
+        jsr mrbuf
+        lda #<$0605             ; Halbspur
+        sta dad
+        lda #>$0605
+        sta dad+1
+        jsr mrbuf1x
+        lda buf+4
+        sta curhs
+        lda buf
+        beq ms3
+        lda hs
+        cmp #72
+        bne ms2f
+        lda buf+4               ; zweiter Versuch auf 36,5 - Kopf steht auf buf+4
+        sta buf
+        lda #<$0304
+        ldx #>$0304
+        jsr mwbuf1
+        inc hs
+        jmp ms1
+ms2f    jsr prt
+        .byt 18, "KEINE SYNC - DISKETTE FEHLT ODER DEFEKT", 146, 13, 0
+        jmp parken
+ms3     lda #<$0610
+        sta dad
+        lda #>$0610
+        sta dad+1
+        lda #<werte
+        sta src
+        lda #>werte
+        sta src+1
+        lda #12
+        sta dlen
+        jsr mr
+        jsr minmax
+        lda nmin
+        sta nn
+        lda nmin+1
+        sta nn+1
+        jsr usec
+        ldx #2
+ms4     lda d0,x
+        sta ta,x
+        dex
+        bpl ms4
+        lda nmax
+        sta nn
+        lda nmax+1
+        sta nn+1
+        jsr usec
+        ldx #2
+ms5     lda d0,x
+        sta tb,x
+        dex
+        bpl ms5
+        jsr prt
+        .byt "UMLAUF ", 0
+        jsr cpta
+        jsr pdec
+        jsr prt
+        .byt " - ", 0
+        jsr cptb
+        jsr pdec
+        jsr prt
+        .byt " US", 13, "DREHZAHL ", 0
+        jsr cptb
+        jsr rpm100
+        jsr prpm
+        jsr prt
+        .byt " - ", 0
+        jsr cpta
+        jsr rpm100
+        jsr prpm
+        jsr prt
+        .byt " U/MIN", 13, 0
+        jsr gaps
+        bcc ms6
+        jsr prt
+        .byt 18, "FORMATIEREN NICHT MOEGLICH", 146, 13, "(DREHZAHL ZU HOCH ODER UNRUHIG)", 13, 0
+        jmp parken
+ms6     ldx #3
+ms7     stx zz
+        jsr prt
+        .byt "ZONE ", 0
+        lda zz
+        jsr pnum8
+        jsr prt
+        .byt "  GAP ", 0
+        ldx zz
+        lda gap,x
+        jsr pnum8
+        jsr prt
+        .byt "  VOR ", 0
+        ldx zz
+        lda vor,x
+        jsr pnum8
+        jsr prt
+        .byt "  NACH ", 0
+        ldx zz
+        lda rest,x
+        jsr pnum8
+        lda #13
+        jsr CHROUT
+        ldx zz
+        dex
+        bpl ms7
+
+; ---------- Formatieren
+        lda #35
+        sta pbuf
+        lda #1
+        sta pbuf+1
+        jsr fstart
+        bcc fo1
+        jmp lwfehl
+fo1     jsr zeit
+        sec
+        sbc t1
+        sta d0
+        txa
+        sbc t1+1
+        sta d0+1
+        jsr prt
+        .byt "FORMAT ", 0
+        jsr pzeit
+        jsr prt
+        .byt " S", 13, 0
+
+; ---------- BAM und Directory
+        jsr prt
+        .byt "BAM UND DIRECTORY ...", 13, 0
+        jsr dcmd
+        .byt "I0", 0
+        lda #"A"                ; DOS-Kennung im BAM-Puffer und in $0101
+        sta buf
+        lda #<$0702
+        ldx #>$0702
+        jsr mwbuf1
+        lda #<$0101
+        ldx #>$0101
+        jsr mwbuf1
+        jsr bambau
+        lda #2
+        ldx #8
+        ldy #2
+        jsr SETLFS
+        lda #1
+        ldx #<raute
+        ldy #>raute
+        jsr SETNAM
+        jsr OPEN
+        jsr dcmd
+        .byt "B-P:2 0", 0
+        lda #<bam
+        ldx #>bam
+        jsr send2
+        jsr dcmd
+        .byt "U2:2 0 18 0", 0
+        lda dst
+        bne bafehl
+        ldx #0                  ; Directory - 00 FF, Rest 0
+        txa
+ba1     sta bam,x
+        inx
+        bne ba1
+        lda #$ff
+        sta bam+1
+        jsr dcmd
+        .byt "B-P:2 0", 0
+        lda #<bam
+        ldx #>bam
+        jsr send2
+        jsr dcmd
+        .byt "U2:2 0 18 1", 0
+        lda dst
+        bne bafehl
+        lda #2
+        jsr CLOSE
+        jsr dcmd
+        .byt "I0", 0
+        jsr prt
+        .byt "I0: ", 0
+        jsr pstat
+        lda dst
+        beq ba2
+bafehl  lda #2
+        jsr CLOSE
+        jsr prt
+        .byt 18, "BAM/DIRECTORY FEHLGESCHLAGEN", 146, 13, 0
+        jsr pstat
+        jmp schluss
+ba2     jsr zeit
+        sec
+        sbc t0
+        sta d0
+        txa
+        sbc t0+1
+        sta d0+1
+        jsr prt
+        .byt "GESAMT ", 0
+        jsr pzeit
+        jsr prt
+        .byt " S", 13, 13, 0
+
+; ---------- Pruefen
+#ifndef TEST
+        jsr prt
+        .byt "ALLE SEKTOREN PRUEFEN (J/N)?", 13, 0
+        jsr janein
+        bcs pr0
+        jmp ende
+pr0
+#endif
+        jsr pruefe
+        jmp ende
+
+; ---------- Fehlerwege
+lwfehl  jsr prt
+        .byt 18, "LAUFWERK ANTWORTET NICHT", 146, 13, 0
+        jmp schluss
+parken  lda #0                  ; Formatmodul nur zum Zurueckfahren
+        sta pbuf
+        jsr fstart
+        jmp schluss
+
+ende    jsr prt
+        .byt "BITTE BILDSCHIRM FOTOGRAFIEREN.", 13, 0
+schluss jsr dclose
+#ifdef TEST
+        sta $c000
+        rts
+#else
+        jsr prt
+        .byt 13, "NOCHMAL (J/N)?", 13, 0
+        jsr janein
+        bcc sc1
+        jmp start
+sc1     rts
+#endif
+
+; ======================= Unterprogramme =======================
+
+; --- Formatmodul laden und starten (pbuf = hoch, pbuf+1 = tief), Carry = Laufwerk haengt
+fstart  jsr prt
+        .byt "LADE FORMATMODUL ...", 13, 0
+        lda #<fmtbin
+        sta src
+        lda #>fmtbin
+        sta src+1
+        lda #<$0400
+        sta dad
+        lda #>$0400
+        sta dad+1
+        lda #<(fmtend-fmtbin)
+        sta dlen
+        lda #>(fmtend-fmtbin)
+        sta dlen+1
+        jsr mw
+        lda id1
+        sta pbuf+2
+        lda id2
+        sta pbuf+3
+        ldx #3
+fs1     lda gap,x
+        sta pbuf+4,x
+        lda vor,x
+        sta pbuf+8,x
+        lda rest,x
+        sta pbuf+12,x
+        dex
+        bpl fs1
+        lda curhs
+        sta pbuf+16
+        lda #<pbuf
+        sta src
+        lda #>pbuf
+        sta src+1
+        lda #<$0780
+        sta dad
+        lda #>$0780
+        sta dad+1
+        lda #17
+        sta dlen
+        lda #0
+        sta dlen+1
+        jsr mw
+        lda pbuf
+        beq fs2
+        jsr prt
+        .byt "FORMATIERE 35 BIS 1 ...", 13, 0
+fs2     jsr zeit
+        sta t1
+        stx t1+1
+        lda #<$0400
+        sta dad
+        lda #>$0400
+        sta dad+1
+        jsr me
+        lda #40
+        jmp warte
+
+; --- alle Sektoren mit U1 lesen
+pruefe  jsr prt
+        .byt "PRUEFE ALLE SEKTOREN ...", 13, 0
+        jsr zeit
+        sta t1
+        stx t1+1
+        lda #0
+        sta nfe
+        lda #2
+        ldx #8
+        ldy #2
+        jsr SETLFS
+        lda #1
+        ldx #<raute
+        ldy #>raute
+        jsr SETNAM
+        jsr OPEN
+        lda #1
+        sta tr
+pu1     lda tr
+        jsr nsek
+        sta sm
+        lda #0
+        sta se
+pu2     ldx #0                  ; "U1 -2 0 tr se"
+pu3     lda u1txt,x
+        sta cbuf,x
+        inx
+        cpx #7
+        bne pu3
+        stx cblen
+        lda tr
+        jsr cbnum
+        lda #" "
+        ldx cblen
+        sta cbuf,x
+        inc cblen
+        lda se
+        jsr cbnum
+        jsr dsend
+        lda dst
+        beq pu4
+        inc nfe
+        jsr prt
+        .byt 13, 18, "FEHLER ", 0
+        lda dst
+        jsr pnum8
+        jsr prt
+        .byt " SPUR ", 0
+        lda tr
+        jsr pnum8
+        jsr prt
+        .byt " SEKTOR ", 0
+        lda se
+        jsr pnum8
+        jsr prt
+        .byt 146, 13, 0
+pu4     inc se
+        lda se
+        cmp sm
+        bne pu2
+        lda #"."
+        jsr CHROUT
+        inc tr
+        lda tr
+        cmp #36
+        beq pu6
+        jmp pu1
+pu6     lda #2
+        jsr CLOSE
+        jsr zeit
+        sec
+        sbc t1
+        sta d0
+        txa
+        sbc t1+1
+        sta d0+1
+        jsr prt
+        .byt 13, "GEPRUEFT IN ", 0
+        jsr pzeit
+        jsr prt
+        .byt " S, ", 0
+        lda nfe
+        jsr pnum8
+        jsr prt
+        .byt " FEHLER", 13, 0
+        lda nfe
+        bne pu5
+        jsr prt
+        .byt 18, "FORMAT IN ORDNUNG", 146, 13, 0
+pu5     rts
+
+u1txt   .byt "U1:2 0 "
+
+; --- Zahl 0..99 dezimal an cbuf anhaengen
+cbnum   ldx #0
+cn1     cmp #10
+        bcc cn2
+        sbc #10
+        inx
+        jmp cn1
+cn2     pha
+        txa
+        beq cn3
+        ora #"0"
+        ldx cblen
+        sta cbuf,x
+        inc cblen
+cn3     pla
+        ora #"0"
+        ldx cblen
+        sta cbuf,x
+        inc cblen
+        rts
+
+; --- Sektoren je Spur (A = Spur) -> A, X = Index fuer b2tab
+nsek    ldx #0
+        cmp #31
+        bcs ns1
+        inx
+        cmp #25
+        bcs ns1
+        inx
+        cmp #18
+        bcs ns1
+        inx
+ns1     lda nstab,x
+        rts
+
+; --- BAM nach bam aufbauen
+bambau  ldx #0
+        txa
+bb0     sta bam,x
+        inx
+        bne bb0
+        lda #18
+        sta bam
+        lda #1
+        sta bam+1
+        lda #"A"
+        sta bam+2
+        lda #1
+        sta tr
+        lda #4
+        sta bp
+bb1     lda tr
+        jsr nsek
+        ldy bp
+        sta bam,y
+        lda b2tab,x
+        sta bam+3,y
+        lda #$ff
+        sta bam+1,y
+        sta bam+2,y
+        lda tr
+        cmp #18
+        bne bb2
+        lda bam,y               ; Spur 18 - Sektoren 0 und 1 belegt
+        sec
+        sbc #2
+        sta bam,y
+        lda #$fc
+        sta bam+1,y
+bb2     lda bp
+        clc
+        adc #4
+        sta bp
+        inc tr
+        lda tr
+        cmp #36
+        bne bb1
+        ldx #0                  ; Name, mit $A0 aufgefuellt
+bb3     lda #$a0
+        cpx nlen
+        bcs bb4
+        lda name,x
+bb4     sta bam+$90,x
+        inx
+        cpx #16
+        bne bb3
+        lda #$a0
+        sta bam+$a0
+        sta bam+$a1
+        sta bam+$a4
+        sta bam+$a7
+        sta bam+$a8
+        sta bam+$a9
+        sta bam+$aa
+        lda id1
+        sta bam+$a2
+        lda id2
+        sta bam+$a3
+        lda #"2"
+        sta bam+$a5
+        lda #"A"
+        sta bam+$a6
+        rts
+
+b2tab   .byt $01,$03,$07,$1f    ; Bitmap Byte 3 fuer 17/18/19/21 Sektoren
+
+; --- 256 Bytes (A/X = Adresse) auf Kanal 2
+send2   sta src
+        stx src+1
+        ldx #2
+        jsr CHKOUT
+        ldy #0
+se1     lda (src),y
+        jsr CHROUT
+        iny
+        bne se1
+        jmp CLRCHN
+
+; --- kuerzesten/laengsten Umlauf (Schritte) -> nmin, nmax
+minmax  lda werte
+        sta nmin
+        sta nmax
+        lda werte+1
+        sta nmin+1
+        sta nmax+1
+        ldx #2
+mm1     lda werte,x
+        cmp nmin
+        lda werte+1,x
+        sbc nmin+1
+        bcs mm2
+        lda werte,x
+        sta nmin
+        lda werte+1,x
+        sta nmin+1
+mm2     lda werte,x
+        cmp nmax
+        lda werte+1,x
+        sbc nmax+1
+        bcc mm3
+        lda werte,x
+        sta nmax
+        lda werte+1,x
+        sta nmax+1
+mm3     inx
+        inx
+        cpx #12
+        bne mm1
+        rts
+
+cpta    ldx #2
+ca1     lda ta,x
+        sta d0,x
+        dex
+        bpl ca1
+        rts
+cptb    ldx #2
+cb1     lda tb,x
+        sta d0,x
+        dex
+        bpl cb1
+        rts
+
+; --- M-W/M-R mit buf
+mwbuf1  sta dad                 ; 1 Byte aus buf nach A/X
+        stx dad+1
+        lda #<buf
+        sta src
+        lda #>buf
+        sta src+1
+        lda #1
+        sta dlen
+        lda #0
+        sta dlen+1
+        jmp mw
+mrbuf1  lda #1                  ; 1 Byte nach buf
+mrbuf   sta dlen                ; A Bytes nach buf
+        lda #<buf
+        sta src
+        lda #>buf
+        sta src+1
+        jmp mr
+mrbuf1x lda #<(buf+4)           ; 1 Byte nach buf+4
+        sta src
+        lda #>(buf+4)
+        sta src+1
+        lda #1
+        sta dlen
+        jmp mr
+
+; --- Uhr (Jiffies, niederwertige 16 Bit) -> A/X
+zeit    sei
+        lda $a2
+        ldx $a1
+        cli
+        rts
+
+; --- Jiffies d0..d1 als Sekunden mit einer Stelle
+pzeit   lda #0
+        sta d0+2
+        lda #6
+        sta dv
+        jsr div24
+        lda #10
+        sta dv
+        jsr div24
+        lda rr
+        pha
+        jsr pdec
+        lda #"."
+        jsr CHROUT
+        pla
+        ora #"0"
+        jmp CHROUT
+
+pnum8   sta d0
+        lda #0
+        sta d0+1
+        sta d0+2
+        jmp pdec
+
+pstat   ldx #0                  ; Statustext des DOS
+ps1     lda dsts,x
+        beq ps2
+        jsr CHROUT
+        inx
+        jmp ps1
+ps2     lda #13
+        jmp CHROUT
+
+; --- J/N abfragen, Carry = J
+janein  jsr GETIN
+        cmp #"J"
+        beq jn1
+        cmp #"N"
+        bne janein
+        clc
+        rts
+jn1     sec
+        rts
+
+; --- Zeile eingeben (A = hoechstens Zeichen), RETURN beendet -> ebuf, elen
+eingabe sta emax
+        lda #0
+        sta elen
+        sta $cc                 ; Cursor blinkt
+ei1     jsr GETIN
+        beq ei1
+        sta etmp
+        jsr cuaus
+        lda etmp
+        cmp #13
+        beq ei9
+        cmp #20                 ; DEL
+        bne ei2
+        lda elen
+        beq ei8
+        dec elen
+        lda #20
+        jsr CHROUT
+        jmp ei8
+ei2     cmp #32
+        bcc ei8
+        cmp #96
+        bcs ei8
+        ldx elen
+        cpx emax
+        bcs ei8
+        sta ebuf,x
+        inc elen
+        jsr CHROUT
+ei8     lda #0
+        sta $cc
+        jmp ei1
+ei9     lda #13
+        jmp CHROUT
+cuaus   lda #1                  ; Cursor aus, Zeichen darunter wiederherstellen
+        sta $cc
+        lda $cf
+        beq cu1
+        lda $ce
+        ldy $d3
+        sta ($d1),y
+        lda #0
+        sta $cf
+cu1     rts
+
+nvor    .byt "RFDC TEST", $a0,$a0,$a0,$a0,$a0,$a0,$a0
+raute   .byt "#"
+
+#include "drv.inc"
+#include "zahl.inc"
+
+messbin .bin 0,0,"mess.bin"
+messend
+fmtbin  .bin 0,0,"sf.bin"
+fmtend
+
+; Variablen
+hs      .byt 0
+curhs   .byt 0
+zz      .byt 0
+t0      .word 0
+t1      .word 0
+tr      .byt 0
+se      .byt 0
+sm      .byt 0
+bp      .byt 0
+nfe     .byt 0
+nlen    .byt 0
+name    .dsb 16,0
+id1     .byt 0
+id2     .byt 0
+emax    .byt 0
+elen    .byt 0
+etmp    .byt 0
+ebuf    .dsb 16,0
+nmin    .word 0
+nmax    .word 0
+werte   .dsb 12,0
+buf     .dsb 8,0
+pbuf    .dsb 17,0
+bam     .dsb 256,0
