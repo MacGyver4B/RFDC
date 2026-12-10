@@ -6,7 +6,8 @@
 ;   Kopf auf Ziel-Halbspur ($0600, 72 = Spur 36, 73 = Spur 36,5)
 ;   3 Umdrehungen $55 schreiben, dann genau eine Sync-Marke (5 x $FF)
 ;   6 Umlaeufe Sync zu Sync messen, in Schritten zu 105 Takten
-;   Kopf zurueck auf die Spur, auf der das DOS ihn erwartet ($22)
+;   Kopf zurueck auf die Spur, auf der das DOS ihn erwartet ($22),
+;   ausser $0303 (bleib) ist gesetzt
 ; Ergebnis
 ;   $0601 erg   0 = gemessen, 1 = kein Sync / Zeitueberschreitung
 ;   $0602 minb  kuerzester Umlauf als Byte (Schritte - 1785), 0..255 = 320..280 U/min
@@ -40,7 +41,14 @@ OFFS    = 1785                  ; 320 U/min
 
         * = $0300
 
-start   sei
+start   jmp st2
+bleib   .byt 0                  ; $0303 - 1 = Kopf auf der Messspur lassen, Motor an
+                                ; (danach formatiert drive/schnellformat.a65, Halbspur in $0605)
+vonhs   .byt 0                  ; $0304 - Halbspur, auf der der Kopf steht (0 = laut DOS $22)
+st2     sei
+        lda $1800               ; DATA low = belegt (C64 fragt die Leitung ab)
+        ora #$02
+        sta $1800
         lda PCR2                ; PCR des DOS merken, am Ende zurueck
         sta pcralt
         lda #$ee                ; Lesen, Byte-bereit (SOE) an - wie Kusch
@@ -48,34 +56,45 @@ start   sei
         lda #0
         sta erg
         sta flag
-        lda DTRACK              ; Spur vom DOS gueltig (1..35)?
+        lda DSKCNT              ; Motor und LED an - zuerst, denn der Stepper
+        ora #$0c                ; ist nur bei laufendem Motor bestromt
+        sta DSKCNT
+        ldx #60                 ; etwa 300 ms anlaufen lassen
+mo1     jsr ms5
+        dex
+        bne mo1
+        lda vonhs               ; Kopfposition vorgegeben (zweiter Versuch)?
+        beq vh0
+        sta cur
+        sta heim
+        jmp pos
+vh0     lda DTRACK              ; Spur vom DOS gueltig (1..35)?
         beq bump
         cmp #36
         bcs bump
         asl
         sta cur
         sta heim
-        jmp motor
-bump    lda #2                  ; wie das DOS - 45 Spuren nach aussen
-        sta cur
-        sta heim
-        lda #90
+        jmp pos
+bump    lda DSKCNT              ; wie das DOS ($F37C) - Phase 0, dann ein Vielfaches
+        and #$fc                ; von 4 Halbschritten nach aussen - danach passt die
+        sta DSKCNT              ; Phase zu Spur 1 (Phase 0)
+        jsr ms5
+        jsr ms5
+        jsr ms5
+        jsr ms5
+        lda #88
         sta tmp
 bu1     jsr stepab
         dec tmp
         bne bu1
+        lda #2                  ; erst jetzt - stepab zaehlt cur mit herunter
+        sta cur
+        sta heim
         lda #1
         sta DTRACK
 
-motor   lda DSKCNT              ; Motor und LED an
-        ora #$0c
-        sta DSKCNT
-        ldx #60                 ; etwa 300 ms anlaufen lassen
-mo1     jsr ms5
-        dex
-        bne mo1
-
-        lda ziel
+pos     lda ziel
         jsr fahre
         lda DSKCNT              ; Zone 0 (Spur 31 und hoeher)
         and #$9f
@@ -147,13 +166,18 @@ ml      ldy #0                  ; Umlauf messen
 fehl    lda #1
         sta erg
 
-ende    lda heim                ; zurueck, Motor und LED aus
+ende    lda bleib
+        bne en9
+        lda heim                ; zurueck, Motor und LED aus
         jsr fahre
         lda DSKCNT
         and #$f3
         sta DSKCNT
-        lda pcralt
+en9     lda pcralt
         sta PCR2
+        lda $1800               ; DATA frei = fertig
+        and #$fd
+        sta $1800
         cli
         rts
 

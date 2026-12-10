@@ -54,6 +54,13 @@ start   sei
         sta $12
         lda id2
         sta $13
+        lda DSKCNT              ; Motor zuerst - der Stepper ist nur bei
+        ora #$0c                ; laufendem Motor bestromt
+        sta DSKCNT
+        ldx #60                 ; etwa 300 ms anlaufen lassen
+mo1     jsr ms5
+        dex
+        bne mo1
         lda DTRACK              ; Spur vom DOS gueltig (1..35)?
         beq bump
         cmp #36
@@ -62,25 +69,26 @@ start   sei
         sta cur
         sta heim
         jmp motor
-bump    lda #2
-        sta cur
-        lda #36                 ; nach dem Formatieren auf Spur 18
-        sta heim
-        lda #90
+bump    lda DSKCNT              ; wie das DOS ($F37C) - Phase 0, dann ein Vielfaches
+        and #$fc                ; von 4 Halbschritten nach aussen - danach passt die
+        sta DSKCNT              ; Phase zu Spur 1 (Phase 0)
+        jsr ms5
+        jsr ms5
+        jsr ms5
+        jsr ms5
+        lda #88
         sta tmp
 bu1     jsr stepab
         dec tmp
         bne bu1
+        lda #2                  ; erst jetzt - stepab zaehlt cur mit herunter
+        sta cur
+        lda #36                 ; nach dem Formatieren auf Spur 18
+        sta heim
         lda #1
         sta DTRACK
 
-motor   lda DSKCNT
-        ora #$0c
-        sta DSKCNT
-        ldx #60                 ; etwa 300 ms anlaufen lassen
-mo1     jsr ms5
-        dex
-        bne mo1
+motor
 
         lda von
         sta DTRACK
