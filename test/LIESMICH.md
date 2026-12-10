@@ -1,0 +1,37 @@
+# Tests
+
+Regeln: docufolder `testregeln/vice-testlaeufe.md`. Arbeitsdateien und Ergebnisse
+nie im Repo, sondern in `/tmp` (Variable `WORK`).
+
+## Werkzeuge
+
+| Datei | Zweck |
+|---|---|
+| `runkff.py` | RFDC in VICE mit KFF2-HLE: Launcher, RETURN, Tasten und Diskettenwechsel an Haltepunkten, Bildschirmfotos, Register von C64 und Floppy am Ende |
+| `d64top64.sh` | D64 → P64 (über G64 und `g64top64` aus docufolder `vice/werkzeuge`) |
+| `pre-commit` | Git-Hook gegen Testdaten und erzeugte Dateien; einrichten mit `cp test/pre-commit .git/hooks/` |
+
+Zurück von P64 nach D64: docufolder `vice/werkzeuge/p64tod64.sh`.
+
+## VICE bauen (headless)
+
+```
+git -C <vice-fork> fetch origin all-in-one     # Historie wird neu aufgebaut: kein Pull
+cd <worktree>/vice && ./autogen.sh && ./configure --enable-headlessui \
+    --disable-html-docs --without-pulse --without-alsa && make -j2
+# KFF2-HLE dazulinken (KungFuFlash2, Branch hle):
+cd <KungFuFlash2>/firmware/hle && make && VICEBUILD=<worktree>/vice sh test/vice-link.sh /tmp/x64sc-aio
+```
+
+## Ablauf eines Tests (Beispiel)
+
+```
+d64top64.sh <c1541> <g64top64> deus1.d64 /tmp/kt/deus1.p64          # Quelle
+<c1541> -format "ziel,zz" g64 /tmp/kt/z.g64 && g64top64 /tmp/kt/z.g64 /tmp/kt/ziel.p64
+PRG=... LAB=... SRC=/tmp/kt/deus1.p64 DST=/tmp/kt/ziel.p64 KEYS="V, " CFG=cfg11.bin test/runkff.py 400
+p64tod64.sh <c1541> /tmp/kt/run_<port>_dst.p64 /tmp/kt/out.d64 && cmp /tmp/kt/out.d64 deus1.d64
+```
+
+`cfg11.bin`: `.KFF2.cfg` mit Laufwerk 11 (Bits 5–7 von Wort 3 = 3). Ohne `CFG`
+steht das KFF2 auf 8 und faengt den Laufwerkscode fuer die echte 1541 ab.
+Faelle mit Laufwerkstiming laufen zweimal: ohne und mit Wobble/Schwankung.

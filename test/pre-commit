@@ -1,0 +1,9 @@
+#!/bin/sh
+# RFDC: keine Testdaten und erzeugten Dateien committen (Abbilder, Programme, Logs, Bilder).
+# Einrichten: cp test/pre-commit .git/hooks/pre-commit
+bad=$(git diff --cached --name-only --diff-filter=AM | grep -i -E '\.(prg|d64|g64|p64|reu|img|lab|bin|log|png)$')
+if [ -n "$bad" ]; then
+    echo "pre-commit: Testdaten/erzeugte Dateien im Commit, abgebrochen:" >&2
+    echo "$bad" | head -10 >&2
+    exit 1
+fi
