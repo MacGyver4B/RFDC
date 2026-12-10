@@ -540,90 +540,6 @@ sc1     rts
 
 ; ======================= Unterprogramme =======================
 
-#ifdef DEEPCLEAN
-; --- Deepclean - Spur 1-42 mit Halbspuren, je Spur ein Aufruf. Carry = Laufwerk haengt
-deep    jsr prt
-        .byt "LOESCHE SPUR 1-42 MIT HALBSPUREN ...", 13, 0
-        lda #<dcbin
-        sta src
-        lda #>dcbin
-        sta src+1
-        lda #<$0300
-        sta dad
-        lda #>$0300
-        sta dad+1
-        lda #<(dcend-dcbin)
-        sta dlen
-        lda #>(dcend-dcbin)
-        sta dlen+1
-        jsr mw
-        lda #1
-        sta dtr
-dp1     lda dtr                 ; hs = 2 * Spur, anz = 2 (Spur 42 nur 1)
-        asl
-        sta pbuf
-        ldx #2
-        lda dtr
-        cmp #42
-        bne dp2
-        dex
-dp2     stx pbuf+1
-        ldx #0                  ; erst
-        lda dtr
-        cmp #1
-        bne dp3
-        inx
-dp3     stx pbuf+2
-        ldx #0                  ; letzt
-        lda dtr
-        cmp #42
-        bne dp4
-        inx
-dp4     stx pbuf+3
-        lda #<pbuf
-        sta src
-        lda #>pbuf
-        sta src+1
-        lda #<$0600
-        sta dad
-        lda #>$0600
-        sta dad+1
-        lda #4
-        sta dlen
-        lda #0
-        sta dlen+1
-        jsr mw
-        lda #<$0300
-        sta dad
-        lda #>$0300
-        sta dad+1
-        jsr me
-        lda #5
-        jsr warte
-        bcs dp9
-        lda #"*"                ; Fortschritt je Spur
-        jsr CHROUT
-        inc dtr
-        lda dtr
-        cmp #43
-        bne dp1
-        lda #13
-        jsr CHROUT
-        jsr zeit
-        sec
-        sbc t0
-        sta d0
-        txa
-        sbc t0+1
-        sta d0+1
-        jsr prt
-        .byt "GELOESCHT IN ", 0
-        jsr pzeit
-        jsr prt
-        .byt " S", 13, 0
-        clc
-dp9     rts
-#endif
 
 ; --- Formatmodul laden und starten (pbuf = hoch, pbuf+1 = tief), Carry = Laufwerk haengt
 fstart  jsr prt
@@ -1124,7 +1040,7 @@ dcbin   .bin 0,0,"dc.bin"
 dcend
 f3640   .byt 0
 f0135   .byt 0
-dtr     .byt 0
+#include "deep.inc"
 #endif
 
 ; Variablen
