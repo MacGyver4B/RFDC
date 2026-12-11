@@ -1,0 +1,503 @@
+; RFDC v9 - Kopierprogramm (Stufe 1)
+; Kern aus v8 (docufolder pet-iec-bridge/k3-kopierer, k3c64.a65 Schritt 13) - Lesen mit
+; n3drv, Schreiben mit w3drv, Verify, BAM-Modus, weitere Kopien aus der REU.
+; Neu in v9 - Geraetesuche (KFF2 und 1541, c64/geraete.inc), Quell-ID per I0, Zieldiskette
+; mit Taste, Schreibschutz- und Formatpruefung, Formatieren mit dem v9-Schnellformat
+; (Messung, Gaps, Verify jeder Spur) statt des v8-Formats - Formatteil c64/t3.a65 mit
+; -DKOPIE, wird beim Start nach $8200 kopiert. w3drv mit -DNOWP (kein Wechsel abwarten).
+;
+; (v8) n3c64.a65 - C64-Empfaenger fuer n3drv (jedes 3. GCR-Byte, Startmarke je Byte), xa
+; Upload Tabellen + Laufwerkscode per M-W, Job eintragen, dann je Spur
+; S*335 Bytes nach $2000 empfangen, per REU nach Spur*$2000 kopieren.
+; Rahmen = Spur mod 16, Hintergrund = Spur / 16. $f6 = 2 fertig.
+
+SETLFS  = $ffba
+GETIN   = $ffe4
+SETNAM  = $ffbd
+OPEN    = $ffc0
+CHKOUT  = $ffc9
+CHROUT  = $ffd2
+CLRCHN  = $ffcc
+CLOSE   = $ffc3
+PA2     = $dd00
+REU     = $df00
+K       = $06
+bp      = $fb
+np      = $fd
+trk     = $fe
+bstart  = $fa
+
+        * = $07ff
+        .word $0801
+        .word basend, 10
+        .byt $9e, "2061", 0
+basend  .word 0
+
+KGER    = $8200                 ; Formatteil (t3.a65 -DKOPIE)
+KSID    = $8203
+KZIEL   = $8206
+
+main    lda #0
+        sta $f6
+        jsr lesbar
+        lda #<kfmtblob          ; Formatteil nach $8200 kopieren
+        sta bp
+        lda #>kfmtblob
+        sta bp+1
+        lda #<KGER
+        sta np
+        lda #>KGER
+        sta np+1
+        ldx #>(kfmtend-kfmtblob+255)
+        ldy #0
+kc1     lda (bp),y
+        sta (np),y
+        iny
+        bne kc1
+        inc bp+1
+        inc np+1
+        dex
+        bne kc1
+        lda #$93
+        jsr CHROUT
+        ldx #0
+kc2     lda msgt,x
+        beq kc3
+        jsr CHROUT
+        inx
+        bne kc2
+kc3     jsr KGER                ; KFF2 und 1541 suchen
+        sta fdv
+        bcc kc4
+        ldx #0
+kc5     lda msgx,x
+        beq kc6
+        jsr CHROUT
+        inx
+        bne kc5
+kc6     jsr GETIN
+        beq kc6
+        jmp fdone
+kc4     lda #15
+        ldx fdv
+        ldy #15
+        jsr SETLFS
+        lda #0
+        jsr SETNAM
+        jsr OPEN
+        ldx #15                 ; I0
+        jsr CHKOUT
+        lda #$49
+        jsr CHROUT
+        lda #$30
+        jsr CHROUT
+        jsr CLRCHN
+
+        ldx #0
+pq      lda msgq,x
+        beq pqe
+        jsr CHROUT
+        inx
+        bne pq
+pqe     lda #0                  ; Schalter aus (vflag liegt in der Zero Page, BASIC hinterlaesst dort Werte)
+        sta vflag
+        sta bflag
+        sta eflag
+#ifdef AUTOKEY
+        lda #1                  ; Test - ohne Tastendruck, mit Verify
+        sta vflag
+#ifdef AUTOB
+        sta bflag               ; Test - nur belegte Spuren
+#endif
+#ifdef AUTOE
+        sta eflag               ; Test - exakt (Quell-ID)
+#endif
+        jmp pq5
+#endif
+        jsr pshow
+pq9     jsr GETIN               ; V = Verify, B = nur belegte Spuren (umschalten), RUN/STOP = Ende, sonst Start
+        beq pq9
+        cmp #$03
+        bne pq0
+        jmp fdone
+pq0
+        and #$7f
+        cmp #$76
+        bne pq1
+        lda #$56
+pq1     cmp #$62
+        bne pq1e
+        lda #$42
+pq1e    cmp #$66
+        bne pq2
+        lda #$46
+pq2     cmp #$56
+        bne pq3
+        lda vflag
+        eor #1
+        sta vflag
+        jmp pqs
+pq3     cmp #$42
+        bne pq3e
+        lda bflag
+        eor #1
+        sta bflag
+        jmp pqs
+pq3e    cmp #$46                ; F = formatieren (Quell-ID, sonst bleiben die Header eines formatierten Ziels)
+        bne pq5
+        lda eflag
+        eor #1
+        sta eflag
+pqs     jsr pshow
+        jmp pq9
+pshow   lda #$2d                ; Anzeige oben rechts - F / V / B oder -
+        ldx eflag
+        beq pq4e
+        lda #$06
+pq4e    sta $0400+35
+        lda #$2d
+        ldx vflag
+        beq pq4
+        lda #$16
+pq4     sta $0400+37
+        lda #$2d
+        ldx bflag
+        beq pq6
+        lda #$02
+pq6     sta $0400+39
+        rts
+pq5     jsr KSID                ; Quell-ID (fuer das Formatieren des Ziels)
+        lda #0
+        sta rbank
+#ifdef SKIPRD
+        jmp pskip               ; Test - REU ist schon gefuellt
+#endif
+        lda #1
+        sta rdup
+        lda bflag
+        beq pf
+        ldx #35                 ; zuerst nur Spur 18 (BAM)
+pb1     lda #0
+        sta rdu,x
+        dex
+        bne pb1
+        lda #1
+        sta rdu+18
+        lda #18
+        sta rdstart
+        jsr rdall
+        jsr bamdec
+        ldx #35                 ; dann die uebrigen belegten Spuren
+pb2     lda used,x
+        sta rdu,x
+        dex
+        bne pb2
+        lda #0
+        sta rdu+18
+        lda #1                  ; Lesecode neu hochladen - nach dem ersten Durchgang
+        sta rdup                ; (WPSW) raeumt das DOS beim naechsten Befehl auf
+        sta rdstart
+pf      jsr rdall
+pskip
+        jsr wphase
+        lda wabort              ; Ziel abgebrochen - REU bleibt fuer weitere Kopien
+        bne fin
+        lda vflag
+        beq fin
+        jsr vphase
+fin     lda #2
+        sta $f6
+#ifdef AUTOREP
+        dec autorep             ; Test - weitere Kopien ohne Taste
+        bmi fdone
+        jmp pskip
+autorep .byt AUTOREP
+#endif
+#ifndef AUTOKEY
+        cli                     ; weitere Kopie aus der REU?
+        jsr lesbar
+        ldx #0
+fw1     lda msgw,x
+        beq fw2
+        jsr CHROUT
+        inx
+        bne fw1
+fw2     jsr GETIN
+        beq fw2
+        cmp #$03                ; RUN/STOP = Ende
+        beq fdone
+        cmp #$20                ; Leertaste = weitere Kopie, andere Tasten nichts
+        bne fw2
+        jmp pskip
+#endif
+fdone   sei                     ; Ende - Reset wie SYS 64738 (RFDC nutzt Zero Page von BASIC/Kernal)
+        jmp ($fffc)
+
+; Bildschirm an, lesbare Farben (Rahmen hellblau, Hintergrund blau) - vor jedem Warten auf den Benutzer
+lesbar  lda $d011
+        ora #$10
+        sta $d011
+        lda #14
+        sta $d020
+        lda #6
+        sta $d021
+        lda #14
+        sta $0286
+        ldx #25                 ; Zeilen-Verknuepfung des Bildschirmeditors ($d9-$f2, 26 Byte) neu -
+lb0     lda lktab,x             ; der Schreibteil nutzt $f0-$f5 als Zeiger
+        sta $d9,x
+        dex
+        bpl lb0
+        lda #14
+        ldx #0                  ; Farb-RAM der Zeilen mit Text angleichen
+lb1     sta $d800,x
+        sta $d900,x
+        sta $da00,x
+        sta $dae8,x
+        inx
+        bne lb1
+        rts
+lktab   .byt $84,$84,$84,$84,$84,$84,$84,$85,$85,$85,$85,$85,$85,$86,$86,$86,$86,$86,$86,$86,$87,$87,$87,$87,$87,$87   ; $80 | Seite der Zeile (Bildschirm bei $0400)
+
+; alle Spuren lesen -> REU (Bank-Versatz rbank)
+rdall   lda rdup
+        beq mwskip
+        lda #0
+        sta pg
+mwpage  ldx pg
+        lda srclo,x
+        sta src+1
+        lda srchi,x
+        sta src+2
+        lda dsthi,x
+        sta dsth
+        jsr mwone
+        inc pg
+        lda pg
+        cmp #5
+        bne mwpage
+mwskip  jsr mkmap               ; Spurmaske per M-W nach $0090
+        ldx #15
+        jsr CHKOUT
+        ldy #0
+mk1     lda mapcmd,y
+        jsr CHROUT
+        iny
+        cpy #6
+        bne mk1
+        ldy #0
+mk2     lda rmap,y
+        jsr CHROUT
+        iny
+        cpy #5
+        bne mk2
+        jsr CLRCHN
+        lda rdstart
+        sta jobcmd+14
+
+        sei
+        lda $d011               ; Bildschirm aus (keine Badlines)
+        and #$ef
+        sta $d011
+        lda rdstart
+        sta trk
+        lda #1
+        sta $d020
+        lda #0
+        sta $d021
+        ldx #15                 ; Schrittakt wie Transwarp - M-W $1C07 = $20 (IRQ ~8,2 ms)
+        jsr CHKOUT
+        ldy #0
+jt      lda stepcmd,y
+        jsr CHROUT
+        iny
+        cpy #7
+        bne jt
+        jsr CLRCHN
+        ldx #15                 ; Job eintragen - M-W $0002
+        jsr CHKOUT
+        ldy #0
+jw      lda jobcmd,y
+        jsr CHROUT
+        iny
+        cpy #16
+        bne jw
+        jsr CLRCHN
+        sei
+        lda #$07                ; alle Leitungen frei, VIC-Bank 0
+        sta PA2
+wl      bit PA2                 ; Laufwerk bereit - DATA low
+        bmi wl
+
+tl      lda #0                  ; Puffer endet bei $8000 + Rest
+        sta bp
+        ldx trk
+        sec
+        lda #$80
+        sbc npages,x
+        sta bp+1
+        sta bstart
+        lda nlo,x
+        sta cpyop+1
+        ldy #0
+        jsr rxa
+tr2     ldx trk                 ; Spur -> REU
+        lda #0
+        sta REU+2
+        sta REU+4
+        sta REU+10
+        lda bstart
+        sta REU+3
+        txa
+        asl
+        asl
+        asl
+        asl
+        asl
+        sta REU+5               ; (Spur*$20) mod 256
+        txa
+        lsr
+        lsr
+        lsr
+        clc
+        adc rbank
+        sta REU+6               ; Spur/8 + Bankversatz
+        lda nlo,x
+        sta REU+7
+        lda npages,x
+        sta REU+8
+        lda #$90
+        sta REU+1
+        inc $d020               ; Farbzaehler
+        lda $d020
+        and #$0f
+        bne tr3
+        inc $d021
+tr3     jsr nextrd
+        sta trk
+        cmp #36
+        beq tr4
+        jmp tl
+tr4     rts
+
+; eine Seite per M-W (src+1/src+2 Quelle, dsth Ziel-Seite)
+mwone   lda #0
+        sta off
+mwloop  ldx #15
+        jsr CHKOUT
+        lda #$4d
+        jsr CHROUT
+        lda #$2d
+        jsr CHROUT
+        lda #$57
+        jsr CHROUT
+        lda off
+        jsr CHROUT
+        lda dsth
+        jsr CHROUT
+        lda #32
+        jsr CHROUT
+        ldy #0
+mwb     ldx off
+src     lda $ffff,x
+        jsr CHROUT
+        inc off
+        iny
+        cpy #32
+        bne mwb
+        jsr CLRCHN
+        lda off
+        bne mwloop
+        rts
+
+#include "k3write.a65"
+#include "k3verify.a65"
+#include "k3bam.a65"
+
+stepcmd .byt $4d, $2d, $57, $07, $1c, 1, $20
+mapcmd  .byt $4d, $2d, $57, $fb, $05, 5
+jobcmd  .byt $4d, $2d, $57, $02, $00, 10
+        .byt $e0, 0, 0, 0, 0, 0, 0, 0, 1, 0
+
+off     .byt 0
+pg      .byt 0
+dsth    .byt 0
+srclo   .byt <tabbin, <(tabbin+256), <drvbin, <(tabbin+512), <(tabbin+768)
+srchi   .byt >tabbin, >(tabbin+256), >drvbin, >(tabbin+512), >(tabbin+768)
+dsthi   .byt $03, $04, $05, $06, $07
+#include "cnt.inc"
+
+        .dsb (256-(*&255))&255, 0
+; volle Seiten - Lesezeitpunkte 13, 24, 35, 46 Takte nach Erkennen der Marke
+rxa
+wa      bit PA2
+        bpl wa
+        nop
+        nop
+        bit $00
+        lda PA2
+        lsr
+        lsr
+        bit $00
+        eor PA2
+        lsr
+        lsr
+        bit $00
+        eor PA2
+        lsr
+        lsr
+        bit $00
+        eor PA2
+        eor #K
+        sta (bp),y
+        iny
+        bne wa
+        inc bp+1                ; Seitenwechsel - endet bei $80
+        bpl wa
+; Rest der letzten Seite - direkt anschliessend (nlo > 0 fuer alle Spuren)
+wb      bit PA2
+        bpl wb
+        nop
+        nop
+        bit $00
+        lda PA2
+        lsr
+        lsr
+        bit $00
+        eor PA2
+        lsr
+        lsr
+        bit $00
+        eor PA2
+        lsr
+        lsr
+        bit $00
+        eor PA2
+        eor #K
+        sta (bp),y
+        iny
+cpyop   cpy #0
+        bne wb
+        rts
+
+msgt    .byt "RFDC V9 - REU FAST DISK COPY", 13, 13, 0
+msgx    .byt 13, "TASTE = ENDE", 13, 0
+fdv     .byt 8
+wabort  .byt 0
+msgq    .byt 13, "QUELLDISKETTE EINLEGEN", 13, "V = VERIFY, B = NUR BELEGTE SPUREN", 13, "F = FORMATIEREN (ID DER QUELLE)", 13, "RUN/STOP = ENDE, ANDERE TASTE = START", 13, 0
+msgw    .byt 13, "FERTIG. BITTE DISKETTE ENTNEHMEN!", 13, 13, "FUER EINE WEITERE KOPIE LEERTASTE", 13, "DRUECKEN UND DISKETTE EINLEGEN.", 13, "RUN/STOP = ENDE", 13, 0
+
+        .dsb (256-(*&255))&255, 0
+drvbin  .bin 0,0,"n3drv.bin"
+        .dsb 256-(*-drvbin),0
+tabbin  .bin 0,1024,"tables.bin"
+w3bin   .bin 0,1024,"w3pad.bin"
+st1     .bin 0,256,"sendtab.bin"
+st2     .bin 256,256,"sendtab.bin"
+st3     .bin 512,256,"sendtab.bin"
+st4     .bin 768,256,"sendtab.bin"
+progend
+kfmtblob .bin 0,0,"kfmt.bin"    ; wird beim Start nach $8200 kopiert (danach Verify-Puffer)
+kfmtend
+VSRC    = (progend+255)&$ff00   ; Verify-Puffer hinter dem Programm (je bis $1E00)
+VDST    = VSRC+$1e00

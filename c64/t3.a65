@@ -17,6 +17,52 @@
 ;          und ohne Foto-Hinweis; NOCHMAL formatiert mit denselben Einstellungen
 ;          (Name, ID, Verify) und fragt nur noch nach der naechsten Diskette.
 
+#ifdef KOPIE
+; KOPIE - Formatteil des Kopierprogramms (c64/kopie.a65), liegt ab $8200 (wird vom
+;         Kopierprogramm dorthin kopiert). Einsprungtabelle:
+;   $8200 kgeraete  KFF2 und 1541 suchen (vor jedem SETLFS des Aufrufers) -> A = 1541,
+;                   Carry = keine 1541
+;   $8203 ksid      Quell-ID - I0, ID aus $12/$13 des Laufwerks (Kanal 15 ist offen)
+;   $8206 kziel     Zieldiskette - Taste, Schreibschutz, Formatieren bei A = 1 (F) oder
+;                   wenn I0 scheitert (unformatiert). Carry = Abbruch/Fehler
+; Kanal 15 oeffnet und schliesst der Aufrufer.
+        * = $8200
+        jmp kgeraete
+        jmp ksid
+        jmp kziel
+
+kgeraete jsr gstart
+        jsr geraete
+        lda fdev
+        rts
+
+ksid    jsr dcmd
+        .byt "I0", 0
+        lda #<$0012
+        sta dad
+        lda #>$0012
+        sta dad+1
+        lda #2
+        jsr mrbuf
+        lda buf
+        sta id1
+        lda buf+1
+        sta id2
+        rts
+
+kziel   sta kforce
+        tsx
+        stx ksp
+        cli
+kz1     jsr prt
+        .byt 13, "ZIELDISKETTE EINLEGEN - TASTE", 13, "(RUN/STOP = ABBRUCH)", 13, 0
+kz2     jsr GETIN
+        beq kz2
+        cmp #3
+        bne kz3
+        jmp schluss
+kz3     jmp st6
+#else
         * = $07ff
         .word $0801             ; Ladeadresse (PRG)
         .word bnext, 10
@@ -113,6 +159,7 @@ runde   jsr prt
         rts
 st5
 #endif
+#endif
         jsr geraete         ; KFF2 und 1541 suchen (setzt fdev)
         bcc st5a
         jmp schluss
@@ -132,11 +179,33 @@ st6     jsr uhran
         bne st7
         jsr prt
         .byt 18, "SCHREIBGESCHUETZT", 146, 13, 0
+#ifdef KOPIE
+        jmp kz1
+#endif
         jmp schluss
 
 st7     jsr zeit
         sta t0
         stx t0+1
+#ifdef KOPIE
+        jsr dcmd                ; formatiert? (I0 liest die BAM)
+        .byt "I0", 0
+        lda dst
+        ora kforce
+        bne kz5
+        jsr prt
+        .byt "ZIEL FORMATIERT - HEADER BLEIBEN", 13, 0
+        clc
+        rts
+kz5     jsr prt
+        .byt "ZIEL WIRD FORMATIERT (ID ", 0
+        lda id1
+        jsr CHROUT
+        lda id2
+        jsr CHROUT
+        jsr prt
+        .byt ")", 13, 0
+#endif
 #ifdef DEEPCLEAN
         jsr deep
         bcc st8
@@ -369,6 +438,13 @@ fo1b    lda buf+1
         jsr prt
         .byt ")", 146, 13, 0
 fo2
+#ifdef KOPIE
+        lda buf+1               ; Spuren mit Fehler
+        beq kz6
+        jmp schluss
+kz6     clc
+        rts
+#endif
 #ifdef DEEPCLEAN
         lda buf+1
         sta f0135
@@ -493,7 +569,15 @@ parken  lda #0                  ; Formatmodul nur zum Zurueckfahren
 
 ende    jsr prt
         .byt "BITTE BILDSCHIRM FOTOGRAFIEREN.", 13, 0
+#ifdef KOPIE
+schluss ldx ksp                 ; zurueck zum Kopierprogramm, Carry = Abbruch/Fehler
+        txs
+        sec
+        rts
+#else
 schluss jsr dclose
+#endif
+#ifndef KOPIE
 #ifdef TEST
         sta $c000
         rts
@@ -536,6 +620,7 @@ sc4     jsr prt
         jmp start
 #endif
 sc1     rts
+#endif
 #endif
 
 ; ======================= Unterprogramme =======================
@@ -1068,4 +1153,8 @@ werte   .dsb 12,0
 buf     .dsb 8,0
 pbuf    .dsb 18,0
 vfy     .byt 1
+#ifdef KOPIE
+kforce  .byt 0
+ksp     .byt 0
+#endif
 bam     .dsb 256,0

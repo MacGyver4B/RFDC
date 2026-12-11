@@ -1,0 +1,674 @@
+; k3write.a65 - Schreibteil des Kopierers (wird in k3c64.a65 eingebunden)
+; Zieldiskette - Laufwerk erkennt den Wechsel selbst. Je Spur die REU-Spur holen,
+; Sektoren in Interleave-4-Folge senden - 2 Vergleichsbytes (Header-Byte 2 und 3,
+; maskiert) und 325 GCR-Bytes direkt aus den drei Teilstroemen.
+
+wp0     = $f0                   ; Zeiger Phase 0..2 ($f0/$f1, $f2/$f3, $f4/$f5)
+wst     = $f7                   ; Starttyp der Spur (0 Header, 1 Daten)
+wsec    = $f8                   ; Sektoren je Spur
+wk      = $f9                   ; laufender Index in der Folge
+wblk      = $b0                   ; Blockindex
+wnh     = $b1
+wnd     = $b2
+wt0     = $b3                   ; 16 Bit Rechenwert
+wzone   = $b5
+wordp   = $b6                   ; Zeiger auf Folge ($b6/$b7)
+c2      = $b8
+c3      = $b9
+wfirst  = $ba
+tmi     = $2a
+woff    = $2e
+kn      = $2f
+kp      = $30
+kb      = $32
+fmode   = $33
+wq0     = $fb                   ; wp + 1 - $fb/$fc, $26/$27, $24/$25 (nur beim Schreiben)
+wq2     = $26
+wq4     = $24
+
+wphase  jsr lesbar              ; Bildschirm an, lesbare Farben, Meldung
+        cli
+        lda #1
+        sta $f6
+        lda #0
+        sta wabort
+        lda eflag               ; v9 - Taste, Schreibschutz, ggf. Schnellformat (Quell-ID)
+        jsr KZIEL
+        bcc wm0
+        lda #1
+        sta wabort
+        rts
+wm0     lda eflag               ; das Ziel ist jetzt formatiert - der Schreibteil behaelt
+        sta eflsav              ; die Header (eflag aus), danach wieder wie gewaehlt
+        lda #0
+        sta eflag
+        jsr lesbar
+        jsr wm2
+        lda eflsav
+        sta eflag
+        rts
+eflsav  .byt 0
+wm2     lda #<w3bin             ; Schreibcode $0500/$0600
+        sta src+1
+        lda #>w3bin
+        sta src+2
+        lda #5
+        sta dsth
+        jsr mwone
+        lda #<(w3bin+256)
+        sta src+1
+        lda #>(w3bin+256)
+        sta src+2
+        lda #6
+        sta dsth
+        jsr mwone
+        lda #<(w3bin+512)
+        sta src+1
+        lda #>(w3bin+512)
+        sta src+2
+        lda #7
+        sta dsth
+        jsr mwone
+        lda #<(w3bin+768)
+        sta src+1
+        lda #>(w3bin+768)
+        sta src+2
+        lda #3
+        sta dsth
+        jsr mwone
+        sei
+        lda #$07                ; alle Leitungen frei - Laufwerk kalibriert
+        sta PA2
+        ldx #15                 ; Job eintragen
+        jsr CHKOUT
+        ldy #0
+wj      lda jobcmd,y
+        jsr CHROUT
+        iny
+        cpy #16
+        bne wj
+        jsr CLRCHN
+        sei
+        lda #$07
+        sta PA2
+wbz     bit PA2                 ; Laufwerk besetzt (CLK low) = kalibriert
+        bvs wbz
+        lda #5                  ; Umdrehungszeit (VIA1-T1), Bytezeit (T2), kd empfangen
+        ldx #<mk
+        ldy #>mk
+        jsr krxn
+#ifdef SKIPRD
+        ldx #4                  ; Test - Messwerte der Quelle (Ziel ist leer)
+skm     lda skmv,x
+        sta mk,x
+        dex
+        bpl skm
+        jmp skm2
+skmv    .byt $3e, $63, $00, $1a, $00
+skm2
+#endif
+        jsr captab              ; Luecke und Rest je Zone
+        jsr kdfix               ; kd in die Sendetabellen
+        jsr ilsel               ; Interleave 3 in Zone 2/3, wenn die Drehzahl es erlaubt
+        lda #0
+        sta fmode
+        lda #1
+        sta wfirst
+        sta trk
+
+#ifdef TIMING
+        lda #$ff
+        sta $dc06
+        sta $dc07
+        lda #$11
+        sta $dc0f
+        lda #0
+        sta tmi
+#endif
+wtl
+#ifndef TLOG
+        lda fmode               ; Formatieren - Laufwerk meldet zu Spurbeginn die Spur
+        beq wtl1                ; (sofort abholen, bevor die Vorbereitung laeuft)
+        lda #1
+        ldx #<fsy
+        ldy #>fsy
+        jsr krxn
+wtl1
+#endif
+        ldx trk
+        lda used,x
+        bne wtu
+        jmp wfo                 ; leere Spur - nur formatieren
+wtu     ldx trk                 ; Spur aus der REU holen
+        sec
+        lda #$80
+        sbc npages,x
+        sta bstart
+        lda #0
+        sta REU+2
+        sta REU+4
+        sta REU+10
+        lda bstart
+        sta REU+3
+        txa
+        asl
+        asl
+        asl
+        asl
+        asl
+        sta REU+5
+        txa
+        lsr
+        lsr
+        lsr
+        sta REU+6
+        lda nlo,x
+        sta REU+7
+        lda npages,x
+        sta REU+8
+        lda #$91
+        sta REU+1
+        ldy #0                  ; Zone, Sektoren, Folge
+        cpx #18
+        bcc wz
+        iny
+        cpx #25
+        bcc wz
+        iny
+        cpx #31
+        bcc wz
+        iny
+wz      sty wzone
+        lda zsec,y
+        sta wsec
+        lda zordlo,y
+        sta wordp
+        lda zordhi,y
+        sta wordp+1
+        ldy #0                  ; Starttyp aus erstem Byte
+        sty wst
+        lda bstart
+        sta wt0+1
+        lda #0
+        sta wt0
+        lda (wt0),y
+        cmp #$52
+        beq wz2
+        inc wst
+wz2     lda trk                 ; Spur 1 - ID-Teil der Header fuer leere Spuren merken
+        cmp #1
+        bne wz2a
+        jsr savid
+wz2a    lda #0                  ; Schluessel aller Paare vorab (Laufwerk steppt noch)
+        sta wk
+wz3     lda wk
+        asl
+        ora wst
+        sta wblk
+        jsr blkcnt
+        lda #2
+        jsr blkadr
+        ldy #0
+        lda (wt0),y
+        and #$0f
+        ldx wk
+        sta wkey2,x
+        lda #0
+        jsr blkadr
+        ldy #1
+        lda (wt0),y
+        and #$fc
+        ldx wk
+        sta wkey3,x
+        inc wk
+        lda wk
+        cmp wsec
+        bne wz3
+        lda fmode
+        bne wf1
+        lda #2                  ; Startposition, auf Spur 1 auch ID und Gleichlauf-Byte
+        ldx trk
+        dex
+        bne wz1
+#ifndef TLOG
+        lda #6
+#else
+        lda #5
+#endif
+wz1     ldx #<hrx
+        ldy #>hrx
+        jsr krxn
+        lda hrx
+        sta c2
+        lda hrx+1
+        sta c3
+        lda trk                 ; Spur 1 - formatieren noetig?
+        cmp #1
+        bne wz9
+        jsr fdecide
+        lda fmode
+        bne wf1
+        jsr fnone               ; Laufwerk erwartet auf Spur 1 einen Block
+wz9     jsr setnt
+        ldx #0
+wz4     lda wkey2,x
+        cmp c2
+        bne wz7
+        lda wkey3,x
+        cmp c3
+        beq wz8
+wz7     inx
+        cpx wsec
+        bne wz4
+        ldx #0                  ; nicht gefunden - ab 0
+wz8     stx wk
+        jmp wz5
+wf1     jsr setnt
+        jsr fsend               ; Spur formatieren lassen
+        ldx #4                  ; danach kommt Sektor 0 - Start bei Sektor 4
+        lda secpair,x
+        sec
+        sbc #4
+        bcs wf2
+        adc wsec
+wf2     sta wk
+wz5     lda wk                  ; Startpaar = gefundenes + 4
+        clc
+        adc #4
+        cmp wsec
+        bcc wz6
+        sbc wsec
+wz6     sta woff
+        lda #$27                ; Ruhe - DATA low
+        sta PA2
+        lda #0
+        sta wk
+
+wsl
+#ifdef TIMING
+        lda trk
+        cmp #33
+        bne tm1
+        ldx tmi
+        lda $dc06
+        sta $5000,x
+        lda $dc07
+        sta $5100,x
+        inc tmi
+tm1
+#endif
+wsl0    ldy wk                  ; Paar j = (Folge[k] + woff) mod S
+        lda (wordp),y
+        clc
+        adc woff
+        cmp wsec
+        bcc wsl2
+        sbc wsec
+wsl2    asl
+        ora wst
+        sta wblk                  ; Headerblock b = 2j + st
+        jsr blkcnt
+        lda #2                  ; c2 = Phase 2, q 0
+        jsr blkadr
+        ldy #0
+        lda (wt0),y
+        and #$0f
+        sta c2
+        lda #0                  ; c3 = Phase 0, q 1
+        jsr blkadr
+        ldy #1
+        lda (wt0),y
+        and #$fc
+        sta c3
+#ifdef VTEST
+        lda trk                 ; Test - Spur 5, erster Sektor absichtlich nicht schreiben
+        cmp #5
+        bne vtx
+        lda wk
+        bne vtx
+        lda c2
+        eor #$0f
+        sta c2
+vtx
+#endif
+        inc wblk                  ; Datenblock b+1 (mod 2S)
+        lda wsec
+        asl
+        cmp wblk
+        bne wd1
+        lda #0
+        sta wblk
+wd1     jsr blkcnt
+        ldx #2                  ; Zeiger Phase 2, 1, 0
+wd2     txa
+        pha
+        jsr blkadr
+        pla
+        tax
+        asl
+        tay
+        lda wt0
+        sta wp0,y
+        lda wt0+1
+        sta wp0+1,y
+        dex
+        bpl wd2
+        ; wq = wp + 1 (naechstes q)
+        clc
+        lda wp0+0
+        adc #1
+        sta wq0
+        lda wp0+1
+        adc #0
+        sta wq0+1
+        clc
+        lda wp0+2
+        adc #1
+        sta wq2
+        lda wp0+3
+        adc #0
+        sta wq2+1
+        clc
+        lda wp0+4
+        adc #1
+        sta wq4
+        lda wp0+5
+        adc #0
+        sta wq4+1
+
+wr1     bit PA2                 ; bereit (CLK frei)
+        bvc wr1
+        jsr scroff
+wr3
+#ifdef TIMING
+        lda trk
+        cmp #33
+        bne tm2
+        ldx tmi
+        lda $dc06
+        sta $5000,x
+        lda $dc07
+        sta $5100,x
+        inc tmi
+tm2
+#endif
+        ldx c2                  ; Marke 0 - Vergleichsbytes
+        lda c3
+        sta tb
+        ldy #0
+#include "k3mark.a65"
+        lda (wp0),y             ; +101
+        tax
+        lda #$27
+        sta PA2                 ; Ende +109
+        lda (wp0+2),y
+        sta tb
+        nop
+wlp
+#include "k3mark.a65"
+        lda (wp0+4),y
+        tax
+        lda #$27
+        sta PA2                 ; Ende +109
+        lda (wq0),y
+        sta tb
+        nop
+#include "k3mark.a65"
+        lda (wq2),y
+        tax
+        lda #$27
+        sta PA2                 ; Ende +109
+        lda (wq4),y
+        sta tb
+        nop
+#include "k3mark.a65"
+        iny
+        iny
+        lda (wp0),y
+        tax
+        lda #$27
+        sta PA2                 ; Ende +113 (Laufwerk wechselt ggf. die Seite)
+        lda (wp0+2),y
+        sta tb
+        cpy #108
+        beq wlx
+        jmp wlp
+wlx     lda ntrk                ; Fuellbyte 327 = naechste Spur fuer das Laufwerk
+        sta tb
+#include "k3mark.a65"
+        nop                     ; letztes Byte 324 + Fuellbyte
+        nop
+        ldx #0
+        lda #$27
+        sta PA2                 ; Ende +108
+        stx tb
+        nop
+        nop
+        nop
+        nop
+#include "k3mark.a65"
+        nop                     ; 2 Fuellbytes - Laufwerk nimmt 74 + 256 = 330
+        nop
+        nop
+        lda #$27
+        sta PA2                 ; Ende +108
+#ifdef TLOGC
+        ldx trk
+        inc $5000,x
+#endif
+wr5     bit PA2                 ; besetzt (CLK low)
+        bvs wr5
+#ifdef TIMING
+        lda trk
+        cmp #33
+        bne tm3
+        ldx tmi
+        lda $dc06
+        sta $5000,x
+        lda $dc07
+        sta $5100,x
+        inc tmi
+tm3
+#endif
+        inc wk
+        lda wk
+        cmp wsec
+        beq wnx
+        jmp wsl
+wnx     inc $d020               ; Farbzaehler
+        lda $d020
+        and #$0f
+        bne wn2
+        inc $d021
+wn2     lda ntrk
+        sta trk
+        cmp #36
+        beq wend
+        jmp wtl
+wend    lda $d011
+        ora #$10
+        sta $d011
+        cli
+        rts
+
+; A Bytes langsam vom Laufwerk empfangen nach (X/Y) - je Bit CLK frei = gueltig
+krxn    sta kn
+        stx kp
+        sty kp+1
+        lda #$07                ; alle Leitungen frei
+        sta PA2
+        ldx #0
+kr0     ldy #8
+kr1     bit PA2
+        bvc kr1
+        lda PA2                 ; DATA low = 1
+        eor #$80
+        asl
+        rol kb
+kr2     bit PA2
+        bvs kr2
+        dey
+        bne kr1
+        txa
+        tay
+        lda kb
+        sta (kp),y
+        inx
+        cpx kn
+        bne kr0
+        lda #$27                ; sofort Ruhe (DATA low)
+        sta PA2
+        rts
+
+; leere Spur beim Formatieren - Zone bestimmen, Header nach Norm, nur formatieren
+wfo     ldy #0
+        cpx #18
+        bcc wfo1
+        iny
+        cpx #25
+        bcc wfo1
+        iny
+        cpx #31
+        bcc wfo1
+        iny
+wfo1    sty wzone
+        lda zsec,y
+        sta wsec
+        jsr setnt
+        jsr fsynth
+        jsr fsnd
+        jmp wnx
+
+; erstes Mal - Bildschirm aus, 2 Bilder warten (vor jedem taktgenauen Senden)
+scroff  lda wfirst
+        beq so9
+        lda #0
+        sta wfirst
+        lda $d011
+        and #$ef
+        sta $d011
+        ldx #0
+        ldy #0
+so1     dey
+        bne so1
+        dex
+        bne so1
+so9     rts
+
+; Zahl der Header/Datenbloecke vor Block wblk (wnh, wnd)
+blkcnt  lda wblk
+        lsr
+        sta wnh
+        sta wnd
+        lda wblk
+        and #1
+        beq bc9
+        lda wst                 ; ungerade - der zusaetzliche Block hat Typ st
+        bne bc1
+        inc wnh
+        rts
+bc1     inc wnd
+bc9     rts
+
+; wt0 = Basis + Phasenbasis(A) + Blockversatz (wnh*kh + wnd*kd) fuer Phase A
+blkadr  tax
+        lda #0
+        sta wt0
+        lda bstart
+        sta wt0+1
+        cpx #0
+        beq ba1
+        ldy wzone               ; Phasenbasis
+        lda pblo-1,x
+        sta ba0+1
+        lda pbhi-1,x
+        sta ba0+2
+        clc
+        lda wt0
+ba0     adc $ffff,y
+        sta wt0
+        lda wt0+1
+        adc #0
+        sta wt0+1
+        cpx #1                  ; Hi-Teil
+        bne bp2
+        lda pb1hi,y
+        jmp bp3
+bp2     lda pb2hi,y
+bp3     clc
+        adc wt0+1
+        sta wt0+1
+ba1     lda wnh                 ; Header - 4 (Phase 0) oder 3
+        asl
+        cpx #0
+        bne ba2
+        asl
+        jmp ba3
+ba2     clc
+        adc wnh
+ba3     clc
+        adc wt0
+        sta wt0
+        bcc ba4
+        inc wt0+1
+ba4     ldy wnd                 ; Daten - 109 (Phase 0) oder 108
+        cpx #0
+        bne ba5
+        lda m109lo,y
+        clc
+        adc wt0
+        sta wt0
+        lda m109hi,y
+        adc wt0+1
+        sta wt0+1
+        rts
+ba5     lda m108lo,y
+        clc
+        adc wt0
+        sta wt0
+        lda m108hi,y
+        adc wt0+1
+        sta wt0+1
+        rts
+
+; ein Byte senden - Marke, Paare bei +12/24/36/48, Ende bei +60 (Takte nach Marke)
+sb      tax
+        lda #$07
+        sta PA2                 ; M - DATA frei
+        nop
+        nop
+        lda st1,x
+        sta PA2                 ; +12
+        nop
+        nop
+        lda st2,x
+        sta PA2                 ; +24
+        nop
+        nop
+        lda st3,x
+        sta PA2                 ; +36
+        nop
+        nop
+        lda st4,x
+        sta PA2                 ; +48
+        nop
+        nop
+        nop
+        lda #$27
+        sta PA2                 ; +60 - DATA low
+        rts
+
+wkey2   .dsb 21, 0
+wkey3   .dsb 21, 0
+msgz    .byt 13, "ZIELDISKETTE EINLEGEN", 13, 0
+zsec    .byt 21, 19, 18, 17
+zordlo  .byt <ord21, <ord19, <ord18, <ord17
+zordhi  .byt >ord21, >ord19, >ord18, >ord17
+pblo    .byt <pb1lo, <pb2lo
+pbhi    .byt >pb1lo, >pb2lo
+pb1lo   .byt <(21*113), <(19*113), <(18*113), <(17*113)
+pb1hi   .byt >(21*113), >(19*113), >(18*113), >(17*113)
+pb2lo   .byt <(21*224), <(19*224), <(18*224), <(17*224)
+pb2hi   .byt >(21*224), >(19*224), >(18*224), >(17*224)
+#include "wtab.inc"
+#include "k3fmt.a65"

@@ -1,0 +1,620 @@
+; w3drv.a65 - 1541 - Datenbloecke schreiben, GCR vom C64 (xa)
+; Job $E0 bei $0500 (Job 2), haengt sich je Spur selbst wieder ein.
+; Erster Start - Leitungen kalibrieren, Diskettenwechsel abwarten (Schreibschutz-
+; flanken - 4 bei beschreibbarer, 3 bei geschuetzter Quelle), 1,5 s Anlauf.
+; Je Sektor - bereit (CLK frei), 327 Bytes empfangen (2 Vergleichsbytes + 325 GCR),
+; besetzt (CLK low), Header suchen (Byte 0 = $52, Sektorbits in Byte 2/3),
+; 13 Bytes warten, 5 Sync, 325 GCR-Bytes schreiben.
+; Empfang je Byte - Marke = DATA frei; Paare bei Marke +12/24/36/48 (C64),
+; gelesen bei +15/27/39/51 nach Erkennen; Ende = DATA low.
+
+PB      = $1800
+DSKCNT  = $1c00
+DATA2   = $1c01
+DDRA2   = $1c03
+PCR2    = $1c0c
+HDR2T   = $0a
+ERRR    = $f969
+BUF     = $0300
+kd      = $a2                  ; nach mb3 - wird mit gemeldet
+secs    = $8c
+tries   = $8d
+edges   = $8e
+wpst    = $8f
+errs    = $90
+rp      = $91
+fc      = $93
+fs      = $95
+to1     = $96
+to2     = $97
+hkx     = $98
+hkn     = $9d
+fhx     = $99
+fgl     = $9a
+fgy     = $9b
+fty     = $9c
+mk2     = $9e
+mk3     = $9f
+mb2     = $a0
+mb3     = $a1
+hk2     = $04f0             ; Variablen hinter dem Parameterblock (nicht DOS-Zero-Page)
+hk3     = $04f1
+hraw    = $04f5
+PAR     = $0400             ; Parameterblock (214 Bytes)
+
+        * = $0500
+
+job     sei
+        lda #$ee
+        sta PCR2
+        lda frst
+        beq jt
+        lda #0                  ; Leitungen frei - Kalibrierung
+        sta PB
+        sta errs
+        jsr rd4
+        sta kd
+        lda #$08                ; besetzt
+        sta PB
+        jsr mrev                ; Umdrehungszeit messen und melden
+#ifndef NOWP
+        jsr wpwait
+#endif
+        lda #0
+        sta frst
+jt      ldx HDR2T               ; Sektoren je Spur
+        lda #21
+        cpx #18
+        bcc js
+        lda #19
+        cpx #25
+        bcc js
+        lda #18
+        cpx #31
+        bcc js
+        lda #17
+js      sta secs
+        lda fmode
+        bne jf
+        jsr rdhdr               ; naechsten Header lesen, Sektorbits und ID melden
+        ldx HDR2T               ; Spur 1 - Entscheidungsblock folgt
+        dex
+        bne sl
+jf      jsr rxpar               ; Parameterblock nach PAR
+        lda PAR                 ; Bit 7 - formatieren
+#ifdef TLOG
+        ldx HDR2T
+        sta $0100,x
+        lda PAR
+#endif
+#ifdef SET0101
+        ldx #$80
+        stx $0101
+#endif
+#ifdef LOG2
+        ldx HDR2T
+        sta $0200,x
+        lda PAR
+#endif
+        bpl sl
+        jsr format
+#ifndef NOFONLY
+        lda PAR                 ; Bit 6 - nur formatieren (leere Spur). Nicht mit BIT/BVC:
+        asl                     ; V setzt im Laufwerk die Hardware (Byte bereit, SO-Pin)
+        bpl sl
+fonly   lda PAR+214             ; naechste Spur
+        jmp te
+#else
+#ifdef PAD11
+        jmp sl
+        .dsb 5, $ea
+#endif
+#endif
+sl      jsr rxblk
+sl1     jsr findhdr
+        bcs serr
+        jsr wrblk
+sn      dec secs
+        bne sl
+        lda BUF+327             ; naechste Spur vom C64 (Fuellbyte), 36 = Ende
+te      sta HDR2T
+        cmp #36
+        lda #$e0
+        bcc jx
+        lda #1
+jx      jmp ERRR
+serr    inc errs
+        jmp sn
+
+; Block empfangen - 2 Bytes je Marke (Paare +15..+51, +65..+101 nach Erkennen),
+; Speichern ueber Zeiger rp. Datenblock 330 Bytes (2 + 325 + 3 Fuellbytes) nach BUF -
+; Start bei y = 182, nach 74 Bytes Seitenwechsel (beim C64 an einer Schleifengrenze).
+; Parameterblock 216 Bytes nach PAR - y ab 40 (PAR+214 = naechste Spur). kd steckt in den C64-Tabellen.
+rxpar
+#ifndef NOSYNC
+        lda HDR2T               ; Gleichlauf - Spur melden, dann erst bereit
+        jsr sbyte
+#endif
+        lda #<(PAR-40)
+        sta rp
+        lda #>(PAR-40)
+        sta rp+1
+        ldy #40
+        ldx #1
+        bne rxgo
+rxblk   lda #<(BUF-182)
+        sta rp
+        lda #>(BUF-182)
+        sta rp+1
+        ldy #182
+        ldx #2
+rxgo    lda #0                  ; bereit
+        sta PB
+ra      lda #1
+ra1     bit PB                  ; Marke - DATA frei
+        bne ra1
+        nop
+        nop
+        nop
+        bit $00
+        lda PB                  ; +15
+        asl
+        nop
+        nop
+        nop
+        eor PB                  ; +27
+        asl
+        asl
+        asl
+        nop
+        eor PB                  ; +39
+        asl
+        nop
+        nop
+        nop
+        eor PB                  ; +51
+        sta (rp),y
+        iny
+        nop
+        lda PB                  ; +65
+        asl
+        nop
+        nop
+        nop
+        eor PB                  ; +77
+        asl
+        asl
+        asl
+        nop
+        eor PB                  ; +89
+        asl
+        nop
+        nop
+        nop
+        eor PB                  ; +101
+        sta (rp),y
+        iny
+        bne ra                  ; naechste Marke - lauscht ab +118
+        inc rp+1
+        dex
+        bne ra
+        lda #$08                ; besetzt
+        sta PB
+        rts
+
+; Header des Sektors suchen - C=0 gefunden (nach Byte 3), C=1 nicht gefunden
+findhdr lda #64
+        sta tries
+fh      jsr waitsync
+fh3     bit DSKCNT
+        bpl fh3
+        nop
+        nop
+        clv
+fb      bvc fb
+        lda DATA2
+        clv
+        cmp #$52
+        bne fn
+fb1     bvc fb1
+        clv
+fb2     bvc fb2
+        lda DATA2
+        clv
+        and #$0f
+        cmp BUF
+        bne fn
+fb3     bvc fb3
+        lda DATA2
+        clv
+        and #$fc
+        cmp BUF+1
+        bne fn
+        clc
+        rts
+fn      dec tries
+        bne fh
+        sec
+        rts
+
+; Datenblock schreiben - ab Header-Byte 17 - 5 Sync, 325 GCR-Bytes
+wrblk   ldx #13
+w1      bvc w1
+        clv
+        dex
+        bne w1
+        lda #$ff
+        sta DDRA2
+        lda PCR2
+        and #$1f
+        ora #$c0
+        sta PCR2
+        lda #$ff
+        ldx #5
+        sta DATA2
+        clv
+w2      bvc w2
+        clv
+        dex
+        bne w2
+        ldy #2
+w3      lda BUF,y
+w3b     bvc w3b
+        clv
+        sta DATA2
+        iny
+        bne w3
+w4      lda BUF+256,y
+w4b     bvc w4b
+        clv
+        sta DATA2
+        iny
+        cpy #71
+        bne w4
+        lda #$55                ; ein Lueckenbyte, damit Byte 324 ganz geschrieben wird
+w4c     bvc w4c
+        clv
+        sta DATA2
+w5      bvc w5
+        jmp $fe00               ; zurueck auf Lesen
+
+waitsync bit DSKCNT
+        bpl waitsync
+ws2     bit DSKCNT
+        bmi ws2
+        rts
+
+frst    .byt 1
+
+; naechsten Header lesen und melden - Byte 2 & $0f, Byte 3 & $fc, Byte 5, 6, 7
+; (ID). Kein Header in ~2 Umdrehungen -> $ff als erstes Byte.
+rdhdr   jsr rdkey
+        bcc rd1
+        lda #$ff
+        sta hk2
+rd1     lda #2                  ; ID nur auf Spur 1
+        ldx HDR2T
+        dex
+        bne rd0
+        lda #5
+rd0     sta hkn
+        ldx #0
+rd2     lda hk2,x
+        stx hkx
+        jsr sbyte
+        ldx hkx
+        inx
+        cpx hkn
+        bne rd2
+        rts
+
+; Header lesen (Bytes 0..7) mit Zeitgrenze - C=1 nichts gefunden
+rdkey   lda #0
+        sta to1
+        lda #6
+        sta to2
+rk0     jsr synct
+        bcs rk9
+rk3     bit DSKCNT
+        bpl rk3
+        nop
+        nop
+        clv
+rk4     bvc rk4
+        lda DATA2
+        clv
+        cmp #$52
+        bne rk0
+        ldx #0
+rk5     bvc rk5                 ; Bytes 1..7
+        lda DATA2
+        clv
+        sta hraw,x
+        inx
+        cpx #7
+        bne rk5
+        lda hraw+1              ; Byte 2
+        and #$0f
+        sta hk2
+        lda hraw+2              ; Byte 3
+        and #$fc
+        sta hk3
+        lda hraw+4              ; Byte 5
+        sta hk2+2
+        lda hraw+5              ; Byte 6
+        sta hk2+3
+        lda hraw+6              ; Byte 7
+        and #$f0
+        sta hk2+4
+        clc
+rk9     rts
+
+; laufende Sync vorbei, naechste abwarten - mit Zeitgrenze (to1/to2), C=1 abgelaufen
+synct   ldy #0
+st1     bit DSKCNT
+        bpl st2
+        jmp st3
+st2     dey
+        bne st1
+        jsr tdec
+        bcs st9
+        jmp st1
+st3     bit DSKCNT
+        bpl st8
+        dey
+        bne st3
+        jsr tdec
+        bcs st9
+        jmp st3
+st8     clc
+st9     rts
+tdec    dec to1
+        bne td1
+        dec to2
+        bne td1
+        sec
+        rts
+td1     clc
+        rts
+
+; Spur formatieren - BUF+1 Luecke g, BUF+2/3 Rest, BUF+4.. Header (10 je Sektor)
+; Taktfest - zwischen zwei Bytes hoechstens ~20 Takte Code, Zaehler vorab
+format  lda #1
+        sta fmode
+        clc                     ; 337 + g -> fgl / fgy (hi + 1)
+        lda #<337
+        adc PAR+1
+        sta fgl
+        lda #2                  ; >337 + 1
+        adc #0
+        sta fgy
+        ldx PAR+3               ; Rest -> ftl / fty (hi + 1), lo ist >= 10
+        inx
+        stx fty
+        lda #0
+        sta fhx
+        lda secs
+        sta fs
+        lda #$55
+        sta DATA2
+        lda #$ff
+        sta DDRA2
+        lda PCR2
+        and #$1f
+        ora #$c0
+        sta PCR2
+        clv
+        lda #$55                ; Vorlauf 20 Bytes - hier darf das Spurende hinein
+        ldx #20
+fo0     bvc fo0
+        clv
+        sta DATA2
+        dex
+        bne fo0
+fo1     lda #$ff                ; 5 Sync
+        ldx #5
+fo2     bvc fo2
+        clv
+        sta DATA2
+        dex
+        bne fo2
+        ldx fhx                 ; 10 Header-Bytes
+        ldy #10
+fo3     lda PAR+4,x
+fo4     bvc fo4
+        clv
+        sta DATA2
+        inx
+        dey
+        bne fo3
+        stx fhx
+        lda #$55                ; 337 + g Lueckenbytes
+        ldx fgl
+        ldy fgy
+fo6     bvc fo6
+        clv
+        sta DATA2
+        dex
+        bne fo6
+        dey
+        bne fo6
+        dec fs
+        bne fo1
+        ldx PAR+2               ; Rest - laeuft in den Vorlauf
+        ldy fty
+fo7     bvc fo7
+        clv
+        sta DATA2
+        dex
+        bne fo7
+        dey
+        bne fo7
+fo9     bvc fo9
+        jmp $fe00
+
+; Byte langsam senden - je Bit DATA setzen, CLK ~100 us frei (gueltig), CLK low
+sbyte   ldx #8
+sby1    asl
+        pha
+        lda #$08                ; CLK low, DATA frei
+        bcc sby2
+        lda #$0a                ; CLK low, DATA low = 1
+sby2    sta PB
+        jsr us50
+        and #$02                ; CLK frei - Bit gueltig
+        sta PB
+        jsr us50
+        jsr us50
+        lda #$08                ; CLK low, DATA frei
+        sta PB
+        jsr us50
+        pla
+        dex
+        bne sby1
+        rts
+us50    ldy #9
+u1      dey
+        bne u1
+        rts
+fmode   .byt 0
+
+        .dsb $0800-*, 0
+
+; ---- einmalig, liegt im Empfangspuffer (wird danach ueberschrieben)
+        * = $0300
+; Umdrehung messen - Header X lesen, VIA1-T1 frei laufend starten (Latch 27000,
+; Periode 27002), denselben Header wieder finden, Zaehler lesen, 2 Bytes melden
+mrev    jsr rdkey
+        bcc mr0
+        jmp mr9
+mr0
+        lda hk3
+        sta mk3
+        lda hk2
+        sta mk2
+        lda $180b
+        ora #$40
+        sta $180b
+        lda #<27000
+        sta $1806
+        lda #>27000
+        sta $1807
+        sta $1805               ; Start
+mr1     jsr rdkey
+        bcc mr1a
+        jmp mr9
+mr1a
+        lda hk2
+        cmp mk2
+        bne mr1
+        lda hk3
+        cmp mk3
+        bne mr1
+        lda $1805
+        sta mk2
+        lda $1804
+        sta mk3
+        lda $1805
+        cmp mk2
+        beq mr2
+        sta mk2
+        lda #$ff
+        sta mk3
+mr2     lda #0
+        sta to1
+        lda #6
+        sta to2
+        jsr synct               ; Bytezeit - 256 Bytes im folgenden Datenblock (VIA1-T2)
+mr3     bit DSKCNT
+        bpl mr3
+        clv
+        ldx #$ff
+        stx $1808
+        ldy #0
+mr4     bvc mr4                 ; erstes Byte
+        clv
+        stx $1809               ; T2 Start
+mr5     bvc mr5
+        clv
+        dey
+        bne mr5
+        lda $1808               ; gleicher Abstand zum Byte wie der Start
+        ldy $1809
+        cmp #4                  ; lo knapp vor Ueberlauf gelesen -> hi schon weiter
+        bcs mr6
+        iny
+mr6     eor #$ff                ; 256 Bytes = $ffff - T2
+        sta mb2
+        tya
+        eor #$ff
+        sta mb3
+        ldx #0
+mr7     lda mk2,x
+        stx hkx
+        jsr sbyte
+        ldx hkx
+        inx
+        cpx #5                  ; mk2, mk3, mb2, mb3, kd
+        bne mr7
+        rts
+mr9     = mr7
+
+; 4 Lesungen wie beim Empfang (Kalibrierung, Leitungen frei)
+rd4     lda PB
+        asl
+        eor PB
+        asl
+        asl
+        asl
+        eor PB
+        asl
+        eor PB
+        rts
+
+; Diskettenwechsel - Flanken am Schreibschutz (Bit 4) zaehlen, entprellt
+wpwait  lda DSKCNT
+        and #$10
+        sta wpst
+        ldx #4                  ; beschreibbare Quelle - 4 Flanken
+        tay
+        bne ww0
+        dex                     ; geschuetzte Quelle - 3
+ww0     stx edges
+ww1     jsr msr
+        cmp wpst
+        beq ww1
+        ldx #20                 ; 20 ms stabil?
+ww2     jsr msr
+        cmp wpst
+        beq ww1                 ; Prellen
+        dex
+        bne ww2
+        sta wpst
+        dec edges
+        bne ww1
+        lda wpst                ; jetzt beschreibbar?
+        beq ww9
+        ldx #6                  ; 1,5 s Anlauf, Zustand muss bleiben
+ww3     ldy #250
+ww4     jsr msr
+        beq ww8
+        dey
+        bne ww4
+        dex
+        bne ww3
+        rts
+ww8     sta wpst                ; wieder geaendert - noch 2 Flanken
+ww9     lda #2
+        sta edges
+        jmp ww1
+
+; ~1 ms warten, dann Schreibschutz-Bit lesen
+msr     lda #200                ; C egal - nur der erste Schritt zaehlt anders
+m1      sbc #1
+        bne m1
+        lda DSKCNT
+        and #$10
+        rts
+
+
+initend

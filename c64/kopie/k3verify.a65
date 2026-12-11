@@ -1,0 +1,283 @@
+; k3verify.a65 - Zieldiskette erneut lesen (REU Bank 8..), Datenbloecke je Sektor
+; mit dem Original in der REU vergleichen. Zuordnung ueber die Sektorbits im
+; Header (Byte 2 und 3), da jede Leserunde an einem anderen Block beginnt.
+
+vflag   = $22
+rbank   = $23
+vt      = $24                   ; 16 Bit Zeiger Ziel-Datenblock
+verr    = $26                   ; Fehler je Spur
+vtot    = $02                   ; Fehler gesamt (fuer den Test auslesbar)
+vj      = $27
+vk      = $28
+vstS    = $29                   ; Starttyp Quelle
+vstV    = $2a                   ; Starttyp Ziel
+vph     = $2b
+vbs     = $2c                   ; Datenblock Quelle
+vbv     = $2d                   ; Datenblock Ziel
+
+vphase  cli
+        ldx #0
+vm1     lda msgv,x
+        beq vm2
+        jsr CHROUT
+        inx
+        bne vm1
+vm2     lda #8
+        sta rbank
+        ldx #35                 ; nur belegte Spuren lesen
+vm3     lda used,x
+        sta rdu,x
+        dex
+        bne vm3
+        lda #1
+        sta rdstart
+        sta rdup
+        jsr rdall
+        lda $d011
+        ora #$10
+        sta $d011
+        cli
+        lda #0
+        sta vtot
+        lda #1
+        sta trk
+vtl     jsr vtrack
+        lda verr
+        beq vt9
+        clc                     ; fehlerhafte Spur melden
+        adc vtot
+        sta vtot
+        lda trk
+        jsr prdec
+        lda #32
+        jsr CHROUT
+vt9     ldx trk                 ; naechste belegte Spur
+vt10    inx
+        cpx #36
+        beq vt11
+        lda used,x
+        beq vt10
+        stx trk
+        jmp vtl
+vt11
+        ldx #0
+        lda vtot
+        bne vt8
+vt7     lda msgok,x
+        beq vt6
+        jsr CHROUT
+        inx
+        bne vt7
+vt8     lda msgerr,x
+        beq vt6
+        jsr CHROUT
+        inx
+        bne vt8
+vt6     rts
+
+; eine Spur - Quelle nach VSRC, Ziel nach VDST (hinter dem Programmende), Sektoren vergleichen
+vtrack  lda #0
+        sta verr
+        ldx trk
+        jsr zoneof
+        lda #>VSRC               ; Quelle Bank 0
+        ldy #0
+        jsr vfetch
+        lda #>VDST               ; Ziel Bank 8
+        ldy #8
+        jsr vfetch
+        ldx #0                  ; Starttypen
+        lda VSRC
+        cmp #$52
+        beq vs1
+        inx
+vs1     stx vstS
+        ldx #0
+        lda VDST
+        cmp #$52
+        beq vs2
+        inx
+vs2     stx vstV
+        lda #0
+        sta vj
+vjl     lda #>VDST                ; Ziel - Header von Paar vj
+        sta bstart
+        lda vstV
+        sta wst
+        lda vj
+        asl
+        ora vstV
+        sta wblk
+        jsr hkey
+        sta c2
+        stx c3
+        jsr nextb
+        sta vbv
+        lda #0                  ; Quelle - Paar mit gleichem Schluessel suchen
+        sta vk
+vkl     lda #>VSRC
+        sta bstart
+        lda vstS
+        sta wst
+        lda vk
+        asl
+        ora vstS
+        sta wblk
+        jsr hkey
+        cmp c2
+        bne vkn
+        cpx c3
+        beq vkf
+vkn     inc vk
+        lda vk
+        cmp wsec
+        bne vkl
+        inc verr                ; kein passender Sektor
+        jmp vjn
+vkf     jsr nextb
+        sta vbs
+        lda #0
+        sta vph
+vpl     lda #>VDST                ; Zeiger Ziel
+        sta bstart
+        lda vstV
+        sta wst
+        lda vbv
+        sta wblk
+        jsr blkcnt
+        lda vph
+        jsr blkadr
+        lda wt0
+        sta vt
+        lda wt0+1
+        sta vt+1
+        lda #>VSRC              ; Zeiger Quelle
+        sta bstart
+        lda vstS
+        sta wst
+        lda vbs
+        sta wblk
+        jsr blkcnt
+        lda vph
+        jsr blkadr
+        ldx vph                 ; Laenge 109 / 108 / 108
+        ldy #0
+vcl     lda (vt),y
+        cmp (wt0),y
+        bne vce
+        iny
+        tya
+        cmp vlen,x
+        bne vcl
+        inc vph
+        lda vph
+        cmp #3
+        bne vpl
+        jmp vjn
+vce     inc verr
+vjn     inc vj
+        lda vj
+        cmp wsec
+        beq vj9
+        jmp vjl
+vj9     rts
+
+; Header-Schluessel - A = Byte 2 & $0f, X = Byte 3 & $fc (Block wblk)
+hkey    jsr blkcnt
+        lda #0                  ; Byte 3 = Phase 0, q 1
+        jsr blkadr
+        ldy #1
+        lda (wt0),y
+        and #$fc
+        pha
+        lda #2                  ; Byte 2 = Phase 2, q 0
+        jsr blkadr
+        ldy #0
+        lda (wt0),y
+        and #$0f
+        tay
+        pla
+        tax
+        tya
+        rts
+
+; A = (wblk + 1) mod 2S
+nextb   ldx wblk
+        inx
+        txa
+        pha
+        lda wsec
+        asl
+        sta vt
+        pla
+        cmp vt
+        bne nb1
+        lda #0
+nb1     rts
+
+; Zone / Sektoren fuer Spur X
+zoneof  ldy #0
+        cpx #18
+        bcc zo1
+        iny
+        cpx #25
+        bcc zo1
+        iny
+        cpx #31
+        bcc zo1
+        iny
+zo1     sty wzone
+        lda zsec,y
+        sta wsec
+        rts
+
+; REU-Spur trk (Bank +Y) nach Seite A holen
+vfetch  sta REU+3
+        tya
+        pha
+        ldx trk
+        lda #0
+        sta REU+2
+        sta REU+4
+        sta REU+10
+        txa
+        asl
+        asl
+        asl
+        asl
+        asl
+        sta REU+5
+        txa
+        lsr
+        lsr
+        lsr
+        sta vt
+        pla
+        clc
+        adc vt
+        sta REU+6
+        lda nlo,x
+        sta REU+7
+        lda npages,x
+        sta REU+8
+        lda #$91
+        sta REU+1
+        rts
+
+; Zahl in A dezimal ausgeben (0..99)
+prdec   ldx #$2f
+        sec
+pd1     inx
+        sbc #10
+        bcs pd1
+        adc #$3a
+        pha
+        txa
+        jsr CHROUT
+        pla
+        jmp CHROUT
+
+vlen    .byt 109, 108, 108
+msgv    .byt 13, "VERIFY", 13, 0
+msgok   .byt 13, "VERIFY OK", 13, 0
+msgerr  .byt 13, "VERIFY FEHLER IN DEN SPUREN OBEN", 13, 0
