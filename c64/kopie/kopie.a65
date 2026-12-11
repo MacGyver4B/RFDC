@@ -217,11 +217,24 @@ autorep .byt AUTOREP
         cli                     ; weitere Kopie aus der REU?
         jsr lesbar
         ldx #0
+        lda wabort              ; v9 - abgebrochenes Ziel nicht als fertig melden
+        beq fw1
+fw0     lda msga,x
+        beq fw3
+        jsr CHROUT
+        inx
+        bne fw0
 fw1     lda msgw,x
-        beq fw2
+        beq fw3
         jsr CHROUT
         inx
         bne fw1
+fw3     ldx #0
+fw4     lda msgn,x
+        beq fw2
+        jsr CHROUT
+        inx
+        bne fw4
 fw2     jsr GETIN
         beq fw2
         cmp #$03                ; RUN/STOP = Ende
@@ -292,8 +305,6 @@ mk2     lda rmap,y
         cpy #5
         bne mk2
         jsr CLRCHN
-        lda rdstart
-        sta jobcmd+14
 
         sei
         lda $d011               ; Bildschirm aus (keine Badlines)
@@ -305,6 +316,7 @@ mk2     lda rmap,y
         sta $d020
         lda #0
         sta $d021
+        jsr acroff              ; VIA2 Port A ohne Latch (v9, siehe acroff)
         ldx #15                 ; Schrittakt wie Transwarp - M-W $1C07 = $20 (IRQ ~8,2 ms)
         jsr CHKOUT
         ldy #0
@@ -314,15 +326,8 @@ jt      lda stepcmd,y
         cpy #7
         bne jt
         jsr CLRCHN
-        ldx #15                 ; Job eintragen - M-W $0002
-        jsr CHKOUT
-        ldy #0
-jw      lda jobcmd,y
-        jsr CHROUT
-        iny
-        cpy #16
-        bne jw
-        jsr CLRCHN
+        lda rdstart             ; Job eintragen (Spur in $0A, dann Job $E0 in $02)
+        jsr jobstart
         sei
         lda #$07                ; alle Leitungen frei, VIC-Bank 0
         sta PA2
@@ -415,9 +420,49 @@ src     lda $ffff,x
 #include "k3bam.a65"
 
 stepcmd .byt $4d, $2d, $57, $07, $1c, 1, $20
+acrcmd  .byt $4d, $2d, $57, $0b, $1c, 1, $40
+
+; --- VIA2 Port A ohne Eingangs-Latch (ACR $1C0B = $40 statt $41 des DOS).
+;     Mit Latch haelt $1C01 das erste Byte nach dem letzten Lesen von $1C01; n3drv und
+;     w3drv lesen nur jedes 2./3. Byte bzw. nach Pausen und bekaemen dann ein altes Byte
+;     (echte Hardware und VICE ab b63dcf4 - v8 hing auf Spur 32). Ohne Latch ist der Port
+;     durchsichtig, wie v8 es erwartet; das DOS liest jedes Byte und merkt keinen Unterschied.
+acroff  ldx #15
+        jsr CHKOUT
+        ldy #0
+ac1     lda acrcmd,y
+        jsr CHROUT
+        iny
+        cpy #7
+        bne ac1
+        jmp CLRCHN
 mapcmd  .byt $4d, $2d, $57, $fb, $05, 5
-jobcmd  .byt $4d, $2d, $57, $02, $00, 10
-        .byt $e0, 0, 0, 0, 0, 0, 0, 0, 1, 0
+jobtrk  .byt $4d, $2d, $57, $0a, $00, 2, 1, 0
+jobcmd  .byt $4d, $2d, $57, $02, $00, 1, $e0
+
+; --- Job 2 ($0500) starten, A = Spur fuer $0A. Erst die Spur, dann der Jobcode in
+;     einem eigenen M-W - der Job darf nie mit der Spur des vorigen Jobs anlaufen
+;     (v8 schrieb beides in einem M-W; der Schreibteil bekam so die Spur des letzten
+;     Lesejobs, das Laufwerk lief ohne Parameterblock los - Hanger beim Schreiben).
+jobstart sta jobtrk+6
+        ldx #15
+        jsr CHKOUT
+        ldy #0
+js1     lda jobtrk,y
+        jsr CHROUT
+        iny
+        cpy #8
+        bne js1
+        jsr CLRCHN
+        ldx #15
+        jsr CHKOUT
+        ldy #0
+js2     lda jobcmd,y
+        jsr CHROUT
+        iny
+        cpy #7
+        bne js2
+        jmp CLRCHN
 
 off     .byt 0
 pg      .byt 0
@@ -485,7 +530,9 @@ msgx    .byt 13, "TASTE = ENDE", 13, 0
 fdv     .byt 8
 wabort  .byt 0
 msgq    .byt 13, "QUELLDISKETTE EINLEGEN", 13, "V = VERIFY, B = NUR BELEGTE SPUREN", 13, "F = FORMATIEREN (ID DER QUELLE)", 13, "RUN/STOP = ENDE, ANDERE TASTE = START", 13, 0
-msgw    .byt 13, "FERTIG. BITTE DISKETTE ENTNEHMEN!", 13, 13, "FUER EINE WEITERE KOPIE LEERTASTE", 13, "DRUECKEN UND DISKETTE EINLEGEN.", 13, "RUN/STOP = ENDE", 13, 0
+msgw    .byt 13, "FERTIG. BITTE DISKETTE ENTNEHMEN!", 13, 0
+msga    .byt 13, 18, "ZIEL ABGEBROCHEN", 146, " - DATEN SIND NOCH IN", 13, "DER REU.", 13, 0
+msgn    .byt 13, "FUER EINE WEITERE KOPIE LEERTASTE", 13, "DRUECKEN UND DISKETTE EINLEGEN.", 13, "RUN/STOP = ENDE", 13, 0
 
         .dsb (256-(*&255))&255, 0
 drvbin  .bin 0,0,"n3drv.bin"

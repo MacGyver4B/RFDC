@@ -275,8 +275,7 @@ w4b     bvc w4b
 w4c     bvc w4c
         clv
         sta DATA2
-w5      bvc w5
-        jmp $fe00               ; zurueck auf Lesen
+        jmp fo9                 ; letztes Byte abwarten, zurueck auf Lesen (v9 - Platz)
 
 waitsync bit DSKCNT
         bpl waitsync
@@ -352,20 +351,19 @@ rk9     rts
 ; laufende Sync vorbei, naechste abwarten - mit Zeitgrenze (to1/to2), C=1 abgelaufen
 synct   ldy #0
 st1     bit DSKCNT
-        bpl st2
-        jmp st3
-st2     dey
+        bmi st3
+        dey
         bne st1
         jsr tdec
-        bcs st9
-        jmp st1
+        bcc st1
+        rts
 st3     bit DSKCNT
         bpl st8
         dey
         bne st3
         jsr tdec
-        bcs st9
-        jmp st3
+        bcc st3
+        rts
 st8     clc
 st9     rts
 tdec    dec to1
@@ -453,7 +451,12 @@ fo9     bvc fo9
         jmp $fe00
 
 ; Byte langsam senden - je Bit DATA setzen, CLK ~100 us frei (gueltig), CLK low
-sbyte   ldx #8
+sbyte   pha                     ; v9 - erst senden, wenn der C64 zuhoert (DATA frei). v8
+        lda #1                  ; sendete ohne Rueckmeldung; rechnete der C64 noch (captab,
+sbw     bit PB                  ; REU-Abruf), gingen Bits verloren (Spur-1-Header falsch,
+        bne sbw                 ; Schreibteil im falschen Zweig)
+        pla
+        ldx #8
 sby1    asl
         pha
         lda #$08                ; CLK low, DATA frei
@@ -571,6 +574,7 @@ rd4     lda PB
         eor PB
         rts
 
+#ifndef NOWP
 ; Diskettenwechsel - Flanken am Schreibschutz (Bit 4) zaehlen, entprellt
 wpwait  lda DSKCNT
         and #$10
@@ -616,5 +620,7 @@ m1      sbc #1
         and #$10
         rts
 
+
+#endif
 
 initend

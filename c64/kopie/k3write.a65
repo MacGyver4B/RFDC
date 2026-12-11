@@ -38,9 +38,10 @@ wphase  jsr lesbar              ; Bildschirm an, lesbare Farben, Meldung
         lda #1
         sta wabort
         rts
-wm0     lda eflag               ; das Ziel ist jetzt formatiert - der Schreibteil behaelt
-        sta eflsav              ; die Header (eflag aus), danach wieder wie gewaehlt
-        lda #0
+wm0     lda eflag               ; Schreibteil immer "exakt" - Spur 1 mit anderer ID als die
+                                ; Quelle wird spurweise neu formatiert (die Vergleichsbytes
+        sta eflsav              ; der Bloecke enthalten die Header-Pruefsumme, also die ID -
+        lda #1                  ; mit fremden Headern faende das Laufwerk keinen Sektor)
         sta eflag
         jsr lesbar
         jsr wm2
@@ -79,15 +80,9 @@ wm2     lda #<w3bin             ; Schreibcode $0500/$0600
         sei
         lda #$07                ; alle Leitungen frei - Laufwerk kalibriert
         sta PA2
-        ldx #15                 ; Job eintragen
-        jsr CHKOUT
-        ldy #0
-wj      lda jobcmd,y
-        jsr CHROUT
-        iny
-        cpy #16
-        bne wj
-        jsr CLRCHN
+        jsr acroff              ; VIA2 Port A ohne Latch (kopie.a65)
+        lda #1                  ; Job eintragen - Spur 1 (kopie.a65 jobstart)
+        jsr jobstart
         sei
         lda #$07
         sta PA2

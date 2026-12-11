@@ -38,17 +38,18 @@ kgeraete jsr gstart
 
 ksid    jsr dcmd
         .byt "I0", 0
-        lda #<$0012
-        sta dad
-        lda #>$0012
-        sta dad+1
-        lda #2
-        jsr mrbuf
+        jsr rdid
         lda buf
         sta id1
         lda buf+1
         sta id2
         rts
+rdid    lda #<$0012             ; ID der Diskette nach I0 ($12/$13) -> buf
+        sta dad
+        lda #>$0012
+        sta dad+1
+        lda #2
+        jmp mrbuf
 
 kziel   sta kforce
         tsx
@@ -61,7 +62,12 @@ kz2     jsr GETIN
         cmp #3
         bne kz3
         jmp schluss
-kz3     jmp st6
+kz3     lda JIFFY               ; 3 s warten - Hebel schliessen, Schreibschutz-
+        clc                     ; Lichtschranke beruhigt (wie v8 nach dem Wechsel)
+        adc #180
+kz4     cmp JIFFY
+        bne kz4
+        jmp st6
 #else
         * = $07ff
         .word $0801             ; Ladeadresse (PRG)
@@ -193,12 +199,19 @@ st7     jsr zeit
         lda dst
         ora kforce
         bne kz5
+        jsr rdid                ; andere ID als die Quelle -> Schnellformat (Quell-ID);
+        lda buf                 ; die Bloecke werden ueber die Header-Pruefsumme gefunden
+        cmp id1
+        bne kz5
+        lda buf+1
+        cmp id2
+        bne kz5
         jsr prt
-        .byt "ZIEL FORMATIERT - HEADER BLEIBEN", 13, 0
+        .byt "ZIEL HAT DIE QUELL-ID - HEADER BLEIBEN", 13, 0
         clc
         rts
 kz5     jsr prt
-        .byt "ZIEL WIRD FORMATIERT (ID ", 0
+        .byt 147, "ZIEL WIRD FORMATIERT (ID ", 0
         lda id1
         jsr CHROUT
         lda id2
