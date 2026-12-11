@@ -22,10 +22,17 @@ vm1     lda msgv,x
         jsr CHROUT
         inx
         bne vm1
-vm2     lda #8
-        sta rbank
-        ldx #35                 ; nur belegte Spuren lesen
-vm3     lda used,x
+vm2     lda #0
+        sta vretry
+        ldx #35                 ; nur belegte Spuren pruefen
+vm0     lda used,x
+        sta vfl,x
+        dex
+        bne vm0
+vagain  lda #8                  ; v9 - zweiter Durchgang nur fuer die Spuren mit Fehler:
+        sta rbank               ; jede Leserunde beginnt an anderer Stelle, ein Fehlalarm
+        ldx #35                 ; (Drehzahl/Schwankung an der Lesenaht) verschwindet,
+vm3     lda vfl,x               ; ein echter Fehler bleibt
         sta rdu,x
         dex
         bne vm3
@@ -39,10 +46,18 @@ vm3     lda used,x
         cli
         lda #0
         sta vtot
-        lda #1
         sta trk
-vtl     jsr vtrack
+vt9     ldx trk                 ; naechste zu pruefende Spur
+vt10    inx
+        cpx #36
+        beq vt11
+        lda vfl,x
+        beq vt10
+        stx trk
+        jsr vtrack
+        ldx trk
         lda verr
+        sta vfl,x               ; ohne Fehler - im zweiten Durchgang nicht mehr lesen
         beq vt9
         clc                     ; fehlerhafte Spur melden
         adc vtot
@@ -51,18 +66,20 @@ vtl     jsr vtrack
         jsr prdec
         lda #32
         jsr CHROUT
-vt9     ldx trk                 ; naechste belegte Spur
-vt10    inx
-        cpx #36
-        beq vt11
-        lda used,x
-        beq vt10
-        stx trk
-        jmp vtl
+        jmp vt9
 vt11
         ldx #0
         lda vtot
+        beq vt7
+        lda vretry
         bne vt8
+        inc vretry
+vt12    lda msgr,x
+        beq vt13
+        jsr CHROUT
+        inx
+        bne vt12
+vt13    jmp vagain
 vt7     lda msgok,x
         beq vt6
         jsr CHROUT
@@ -281,3 +298,6 @@ vlen    .byt 109, 108, 108
 msgv    .byt 13, "VERIFY", 13, 0
 msgok   .byt 13, "VERIFY OK", 13, 0
 msgerr  .byt 13, "VERIFY FEHLER IN DEN SPUREN OBEN", 13, 0
+msgr    .byt 13, "NOCHMAL LESEN - ", 0
+vretry  .byt 0
+vfl     .dsb 36, 0
