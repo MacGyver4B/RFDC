@@ -2,7 +2,7 @@
 ; mit dem Original in der REU vergleichen. Zuordnung ueber die Sektorbits im
 ; Header (Byte 2 und 3), da jede Leserunde an einem anderen Block beginnt.
 
-vflag   = $22
+; vflag liegt in kopie.a65 (v9 - nicht mehr in der Zero Page)
 rbank   = $23
 vt      = $24                   ; 16 Bit Zeiger Ziel-Datenblock
 verr    = $26                   ; Fehler je Spur
