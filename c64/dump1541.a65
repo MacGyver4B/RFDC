@@ -6,7 +6,7 @@
 ;
 ; Ablauf
 ;   1. Nummer 0-9 fuer den Dateinamen ("1541DUMPn") waehlen.
-;   2. Fehlerkanal lesen, dann M-R in 32-Byte-Stuecken - erst das RAM, dann VIA1
+;   2. Fehlerkanal lesen (TALK/ACPTR direkt am Bus, nicht ueber das KFF2), dann M-R in 32-Byte-Stuecken - erst das RAM, dann VIA1
 ;      ($1800-$180F) und VIA2 ($1C00-$1C0F). Fortschritt oben rechts als Adresse.
 ;   3. SAVE $C000-$C85F auf das Ladegeraet.
 ;
@@ -32,6 +32,15 @@ CHKOUT  = $ffc9
 CLRCHN  = $ffcc
 READST  = $ffb7
 SAVE    = $ffd8
+LISTEN  = $ffb1                 ; direkte Busroutinen - nicht ueber die Vektoren $031A..,
+SECOND  = $ff93                 ; die das KFF2 umbiegt. So spricht das Werkzeug immer die
+CIOUT   = $ffa8                 ; echte 1541 an, auch wenn das KFF2 selbst Geraet 8 belegt
+UNLSN   = $ffae
+TALK    = $ffb4
+TKSA    = $ff96
+ACPTR   = $ffa5
+UNTLK   = $ffab
+ST      = $90
 
 BUF     = $c000
 zp      = $fb                   ; Zeiger in den Puffer
@@ -70,30 +79,27 @@ s4      jsr GETIN               ; Nummer 0-9
         lda #13
         jsr CHROUT
 
-        lda #0                  ; OPEN 15,8,15 (ohne Befehl)
-        jsr SETNAM
-        lda #15
-        ldx #DRIVE
-        ldy #15
-        jsr SETLFS
-        jsr OPEN
-        bcc o1
-        jmp ferr
-
 o1
-        ldx #15                 ; Fehlerkanal nach BUF+$820
-        jsr CHKIN
-        ldy #0
-e1      jsr CHRIN
+        lda #0                  ; Fehlerkanal nach BUF+$820 - TALK 8, Kanal 15
+        sta ST
+        lda #DRIVE
+        jsr TALK
+        lda #$6f
+        jsr TKSA
+        lda ST
+        bpl e0
+        jmp nodev
+e0      ldy #0
+e1      jsr ACPTR
         sta BUF+$820,y
         cmp #13
         beq e2
-        jsr READST
+        lda ST
         bne e2
         iny
         cpy #63
         bne e1
-e2      jsr CLRCHN
+e2      jsr UNTLK
         lda #13
         jsr CHROUT
         ldy #0
@@ -104,7 +110,7 @@ e3      lda BUF+$820,y          ; Status zeigen
         iny
         cpy #63
         bne e3
-        lda #<BUF
+e4      lda #<BUF
         sta zp
         lda #>BUF
         sta zp+1
@@ -139,10 +145,6 @@ r3      lda #$1c                ; VIA2 $1C00, 16 Byte
         bcc r4
         jmp rerr
 r4
-
-e4      lda #15
-        jsr CLOSE
-
         lda #9                  ; SAVE "1541DUMPn" auf das Ladegeraet
         ldx #<fname
         ldy #>fname
@@ -168,9 +170,7 @@ v1      lda msgok,x
         bne v1
 v2      rts
 
-rerr    jsr CLRCHN              ; Floppy antwortet nicht mehr - Adresse zeigen
-        lda #15
-        jsr CLOSE
+rerr                            ; Floppy antwortet nicht mehr - Adresse zeigen
         ldx #0
 r8      lda msgr,x
         beq r9
@@ -183,7 +183,8 @@ r9      lda adr+1
         jsr prhex
         lda #13
         jmp CHROUT
-ferr    ldx #0
+nodev   jsr UNTLK
+        ldx #0
 f1      lda msgf,x
         beq f2
         jsr CHROUT
@@ -208,37 +209,43 @@ chunk   lda #32
 chunk1  lda #19                 ; Fortschritt - Cursor oben rechts
         sta $d3
         jsr prpos
-        ldx #15
-        jsr CHKOUT
-        bcs c9
+        lda #0
+        sta ST
+        lda #DRIVE
+        jsr LISTEN
+        lda #$6f
+        jsr SECOND
+        lda ST
+        bmi c9
         ldx #0
 c1      lda mrcmd,x
-        jsr CHROUT
+        jsr CIOUT
         inx
         cpx #3
         bne c1
         lda adr
-        jsr CHROUT
+        jsr CIOUT
         lda adr+1
-        jsr CHROUT
+        jsr CIOUT
         lda cnt
-        jsr CHROUT
-        jsr CLRCHN
-        jsr READST
-        bne c9
-        ldx #15
-        jsr CHKIN
-        bcs c9
+        jsr CIOUT
+        jsr UNLSN
+        lda #DRIVE
+        jsr TALK
+        lda #$6f
+        jsr TKSA
+        lda ST
+        bmi c9
         ldy #0
-c2      jsr CHRIN
+c2      jsr ACPTR
         sta (zp),y
         iny
         cpy cnt
         bne c2
-        jsr READST
+        lda ST
         and #$83                ; Zeitueberschreitung / Geraet fehlt
-        bne c9
-        jsr CLRCHN
+        bne c8
+        jsr UNTLK
         lda zp
         clc
         adc cnt
@@ -247,8 +254,8 @@ c2      jsr CHRIN
         inc zp+1
 c3      clc
         rts
-c9      jsr CLRCHN
-        sec
+c8      jsr UNTLK
+c9      sec
         rts
 
 prpos   lda #$13                ; HOME, dann Adresse rechts oben
@@ -306,7 +313,7 @@ msg1    .byt 147, "1541-ZUSTAND SICHERN (GERAET 8)", 13
 msg2    .byt 13, 13, "NUMMER 0-9 FUER 1541DUMPN ? ", 0
 msgok   .byt 13, "GESPEICHERT.", 13, 0
 msgr    .byt 13, "1541 ANTWORTET NICHT BEI $", 0
-msgf    .byt 13, "KANAL 15 NICHT OFFEN", 13, 0
+msgf    .byt 13, "1541 (GERAET 8) MELDET SICH NICHT AM BUS", 13, 0
 msgs    .byt 13, "SPEICHERN FEHLGESCHLAGEN, FEHLER ", 0
 mrcmd   .byt "M-R"
 fname   .byt "1541DUMP0"
