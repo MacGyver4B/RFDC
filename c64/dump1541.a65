@@ -1,0 +1,315 @@
+; dump1541.a65 - Zustand einer 1541 sichern (RAM $0000-$07FF, VIA1, VIA2, Fehlerkanal)
+;
+; Zweck - nach einem haengenden Kopierlauf den Floppy-Zustand ansehen, ohne die 1541
+; zurueckzusetzen. Start vom KFF2 (D64 gemountet); gespeichert wird auf das Geraet, von dem
+; das Programm geladen wurde.
+;
+; Ablauf
+;   1. Nummer 0-9 fuer den Dateinamen ("1541DUMPn") waehlen.
+;   2. Fehlerkanal lesen, dann M-R in 32-Byte-Stuecken - erst das RAM, dann VIA1
+;      ($1800-$180F) und VIA2 ($1C00-$1C0F). Fortschritt oben rechts als Adresse.
+;   3. SAVE $C000-$C85F auf das Ladegeraet.
+;
+; Datei (Ladeadresse $C000)
+;   +$000 RAM $0000-$07FF
+;   +$800 VIA1 $1800-$180F, +$810 VIA2 $1C00-$1C0F
+;   +$820 Fehlerkanal (Text bis CR, mit $00 aufgefuellt), +$85F Ende
+;
+; Beeinflusst die Messung - M-R schreibt den Befehl nach $0200 (Befehlspuffer) und nutzt
+; Kanal 15. Das Lesen von $1801 / $1C01 / $1804 / $1C04 setzt Flags in den VIAs zurueck,
+; deshalb stehen die VIAs am Ende.
+; Bau - xa -o dump1541.prg dump1541.a65
+
+CHROUT  = $ffd2
+CHRIN   = $ffcf
+GETIN   = $ffe4
+SETLFS  = $ffba
+SETNAM  = $ffbd
+OPEN    = $ffc0
+CLOSE   = $ffc3
+CHKIN   = $ffc6
+CHKOUT  = $ffc9
+CLRCHN  = $ffcc
+READST  = $ffb7
+SAVE    = $ffd8
+
+BUF     = $c000
+zp      = $fb                   ; Zeiger in den Puffer
+DRIVE   = 8
+
+        .word $0801             ; Ladeadresse
+        * = $0801
+        .word bend
+        .word 10
+        .byt $9e, "2061", 0
+bend    .word 0
+
+start   lda $ba                 ; Ladegeraet (KFF2) merken
+        sta ldev
+        ldx #0
+s1      lda msg1,x
+        beq s2
+        jsr CHROUT
+        inx
+        bne s1
+s2      lda ldev
+        jsr prdec
+        ldx #0
+s3      lda msg2,x
+        beq s4
+        jsr CHROUT
+        inx
+        bne s3
+s4      jsr GETIN               ; Nummer 0-9
+        cmp #$30
+        bcc s4
+        cmp #$3a
+        bcs s4
+        sta fname+8
+        jsr CHROUT
+        lda #13
+        jsr CHROUT
+
+        lda #0                  ; OPEN 15,8,15 (ohne Befehl)
+        jsr SETNAM
+        lda #15
+        ldx #DRIVE
+        ldy #15
+        jsr SETLFS
+        jsr OPEN
+        bcc o1
+        jmp ferr
+
+o1
+        ldx #15                 ; Fehlerkanal nach BUF+$820
+        jsr CHKIN
+        ldy #0
+e1      jsr CHRIN
+        sta BUF+$820,y
+        cmp #13
+        beq e2
+        jsr READST
+        bne e2
+        iny
+        cpy #63
+        bne e1
+e2      jsr CLRCHN
+        lda #13
+        jsr CHROUT
+        ldy #0
+e3      lda BUF+$820,y          ; Status zeigen
+        jsr CHROUT
+        cmp #13
+        beq e4
+        iny
+        cpy #63
+        bne e3
+        lda #<BUF
+        sta zp
+        lda #>BUF
+        sta zp+1
+        lda #$00                ; RAM $0000-$07FF
+        sta adr
+        sta adr+1
+r1      jsr chunk
+        bcc r2
+        jmp rerr
+r2
+        lda adr
+        clc
+        adc #32
+        sta adr
+        bcc r1
+        inc adr+1
+        lda adr+1
+        cmp #$08
+        bne r1
+        lda #$00                ; VIA1 $1800, 16 Byte
+        sta adr
+        lda #$18
+        sta adr+1
+        lda #16
+        sta cnt
+        jsr chunk1
+        bcc r3
+        jmp rerr
+r3      lda #$1c                ; VIA2 $1C00, 16 Byte
+        sta adr+1
+        jsr chunk1
+        bcc r4
+        jmp rerr
+r4
+
+e4      lda #15
+        jsr CLOSE
+
+        lda #9                  ; SAVE "1541DUMPn" auf das Ladegeraet
+        ldx #<fname
+        ldy #>fname
+        jsr SETNAM
+        lda #1
+        ldx ldev
+        ldy #0
+        jsr SETLFS
+        lda #<BUF
+        sta zp
+        lda #>BUF
+        sta zp+1
+        lda #zp
+        ldx #<(BUF+$860)
+        ldy #>(BUF+$860)
+        jsr SAVE
+        bcs serr
+        ldx #0
+v1      lda msgok,x
+        beq v2
+        jsr CHROUT
+        inx
+        bne v1
+v2      rts
+
+rerr    jsr CLRCHN              ; Floppy antwortet nicht mehr - Adresse zeigen
+        lda #15
+        jsr CLOSE
+        ldx #0
+r8      lda msgr,x
+        beq r9
+        jsr CHROUT
+        inx
+        bne r8
+r9      lda adr+1
+        jsr prhex
+        lda adr
+        jsr prhex
+        lda #13
+        jmp CHROUT
+ferr    ldx #0
+f1      lda msgf,x
+        beq f2
+        jsr CHROUT
+        inx
+        bne f1
+f2      rts
+serr    pha
+        ldx #0
+w1      lda msgs,x
+        beq w2
+        jsr CHROUT
+        inx
+        bne w1
+w2      pla
+        jsr prhex
+        lda #13
+        jmp CHROUT
+
+; --- 32 Byte ab adr nach (zp); C=1 bei Fehler
+chunk   lda #32
+        sta cnt
+chunk1  lda #19                 ; Fortschritt - Cursor oben rechts
+        sta $d3
+        jsr prpos
+        ldx #15
+        jsr CHKOUT
+        bcs c9
+        ldx #0
+c1      lda mrcmd,x
+        jsr CHROUT
+        inx
+        cpx #3
+        bne c1
+        lda adr
+        jsr CHROUT
+        lda adr+1
+        jsr CHROUT
+        lda cnt
+        jsr CHROUT
+        jsr CLRCHN
+        jsr READST
+        bne c9
+        ldx #15
+        jsr CHKIN
+        bcs c9
+        ldy #0
+c2      jsr CHRIN
+        sta (zp),y
+        iny
+        cpy cnt
+        bne c2
+        jsr READST
+        and #$83                ; Zeitueberschreitung / Geraet fehlt
+        bne c9
+        jsr CLRCHN
+        lda zp
+        clc
+        adc cnt
+        sta zp
+        bcc c3
+        inc zp+1
+c3      clc
+        rts
+c9      jsr CLRCHN
+        sec
+        rts
+
+prpos   lda #$13                ; HOME, dann Adresse rechts oben
+        jsr CHROUT
+        ldx #34
+pp1     lda #$1d
+        jsr CHROUT
+        dex
+        bne pp1
+        lda #$24
+        jsr CHROUT
+        lda adr+1
+        jsr prhex
+        lda adr
+        jsr prhex
+        lda #$13
+        jsr CHROUT
+        ldx #8                  ; Cursor wieder unter die Meldungen
+pp2     lda #$11
+        jsr CHROUT
+        dex
+        bne pp2
+        rts
+
+prhex   pha
+        lsr
+        lsr
+        lsr
+        lsr
+        jsr ph1
+        pla
+        and #$0f
+ph1     cmp #10
+        bcc ph2
+        adc #6
+ph2     adc #$30
+        jmp CHROUT
+
+prdec   ldx #$2f                ; 0-99
+        sec
+pd1     inx
+        sbc #10
+        bcs pd1
+        adc #$3a
+        pha
+        txa
+        cmp #$30
+        beq pd2
+        jsr CHROUT
+pd2     pla
+        jmp CHROUT
+
+msg1    .byt 147, "1541-ZUSTAND SICHERN (GERAET 8)", 13
+        .byt "SPEICHERN AUF GERAET ", 0
+msg2    .byt 13, 13, "NUMMER 0-9 FUER 1541DUMPN ? ", 0
+msgok   .byt 13, "GESPEICHERT.", 13, 0
+msgr    .byt 13, "1541 ANTWORTET NICHT BEI $", 0
+msgf    .byt 13, "KANAL 15 NICHT OFFEN", 13, 0
+msgs    .byt 13, "SPEICHERN FEHLGESCHLAGEN, FEHLER ", 0
+mrcmd   .byt "M-R"
+fname   .byt "1541DUMP0"
+ldev    .byt 0
+adr     .word 0
+cnt     .byt 0
