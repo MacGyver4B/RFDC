@@ -201,6 +201,7 @@ pskip
         jsr wphase
         lda wabort              ; Ziel abgebrochen - REU bleibt fuer weitere Kopien
         bne fin
+        jsr warte3              ; die 1541 startet nach dem Schreiben neu (w3drv tend)
         lda vflag
         beq fin
         jsr vphase
@@ -295,6 +296,21 @@ ck5     jsr GETIN
         cmp #$03
         bne ck5
         jmp fdone
+; --- ~3 s warten (12 x ~0,25 s, unabhaengig von Interrupts). Die 1541 startet nach dem
+;     Schreiben neu; auf echter Hardware (1541-II, 13.12.) hing der erste Befehl danach,
+;     wenn er mitten in den Neustart fiel.
+warte3  lda #12
+        sta cktry
+w3a     ldy #0
+        ldx #0
+w3b     dex
+        bne w3b
+        dey
+        bne w3b
+        dec cktry
+        bne w3a
+        rts
+
 prhex   pha
         lsr
         lsr
