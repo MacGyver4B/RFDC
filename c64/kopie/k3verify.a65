@@ -29,7 +29,7 @@ vm0     lda used,x
         sta vfl,x
         dex
         bne vm0
-vagain  lda #8                  ; v9 - zweiter Durchgang nur fuer die Spuren mit Fehler:
+vagain  lda #VERB                 ; v9 - zweiter Durchgang nur fuer die Spuren mit Fehler:
         sta rbank               ; jede Leserunde beginnt an anderer Stelle, ein Fehlalarm
         ldx #35                 ; (Drehzahl/Schwankung an der Lesenaht) verschwindet,
 vm3     lda vfl,x               ; ein echter Fehler bleibt
@@ -97,11 +97,11 @@ vtrack  lda #0
         sta verr
         ldx trk
         jsr zoneof
-        lda #>VSRC               ; Quelle Bank 0
-        ldy #0
+        lda #>VSRC               ; Quelle - Aufnahme aus dem G64 (CAPB)
+        ldy #CAPB
         jsr vfetch
-        lda #>VDST               ; Ziel Bank 8
-        ldy #8
+        lda #>VDST               ; Ziel - Verify-Aufnahme (VERB)
+        ldy #VERB
         jsr vfetch
         ldx #0                  ; Starttypen
         lda VSRC

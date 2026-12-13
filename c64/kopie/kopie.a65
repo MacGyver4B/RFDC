@@ -36,6 +36,7 @@ basend  .word 0
 KGER    = $8200                 ; Formatteil (t3.a65 -DKOPIE)
 KSID    = $8203
 KZIEL   = $8206
+KSETID  = $8209                 ; A = ID1, X = ID2 (Abbild aus der REU)
 
 main    lda #0
         sta $f6
@@ -133,8 +134,16 @@ pq1     cmp #$62
         bne pq1e
         lda #$42
 pq1e    cmp #$66
-        bne pq2
+        bne pq1i
         lda #$46
+pq1i    cmp #$69                ; I = Abbild aus der REU schreiben (ohne Lesen)
+        beq pqi
+        cmp #$49
+        bne pq2
+pqi     lda #1
+        sta imgflag
+        cli
+        jmp pskip
 pq2     cmp #$56
         bne pq3
         lda vflag
@@ -172,6 +181,8 @@ pq6     sta $0400+39
         rts
 pq5     jsr KSID                ; Quell-ID (fuer das Formatieren des Ziels)
         lda #0
+        sta imgflag
+        lda #CAPB               ; Aufnahme ab $60000 - ab REU 0 steht danach das G64
         sta rbank
 #ifdef SKIPRD
         jmp pskip               ; Test - REU ist schon gefuellt
@@ -202,7 +213,24 @@ pb2     lda used,x
         sta rdup                ; (WPSW) raeumt das DOS beim naechsten Befehl auf
         sta rdstart
 pf      jsr rdall
-pskip
+        jsr mkg64               ; Aufnahme -> G64 ab REU 0 (bleibt stehen, KFF2 speichert)
+pskip   jsr g64cap              ; G64 -> Aufnahme (auch nach dem Lesen - Verify prueft gegen
+        bcc pk1                 ; das umgewandelte G64)
+        ldx #0
+pk0     lda msgg,x
+        beq pk9
+        jsr CHROUT
+        inx
+        bne pk0
+pk9     lda #1
+        sta wabort
+        jmp fin
+pk1     lda imgflag             ; Abbild schreiben - ID aus dem G64 (Spur 18)
+        beq pk2
+        lda gid1
+        ldx gid2
+        jsr KSETID
+pk2
         jsr wphase
         lda wabort              ; Ziel abgebrochen - REU bleibt fuer weitere Kopien
         bne fin
@@ -571,6 +599,7 @@ src     lda $ffff,x
 #include "k3write.a65"
 #include "k3verify.a65"
 #include "k3bam.a65"
+#include "k3g64.a65"
 
 stepcmd .byt $4d, $2d, $57, $07, $1c, 1, $20
 acrcmd  .byt $4d, $2d, $57, $0b, $1c, 1, $40
@@ -679,7 +708,9 @@ msgt    .byt "RFDC V9 - REU FAST DISK COPY", 13, 13, 0
 msgx    .byt 13, "TASTE = ENDE", 13, 0
 fdv     .byt 8
 wabort  .byt 0
-msgq    .byt 13, "QUELLDISKETTE EINLEGEN", 13, "V = VERIFY, B = NUR BELEGTE SPUREN", 13, "F = FORMATIEREN (ID DER QUELLE)", 13, "RUN/STOP = ENDE, ANDERE TASTE = START", 13, 0
+msgq    .byt 13, "QUELLDISKETTE EINLEGEN", 13, "V = VERIFY, B = NUR BELEGTE SPUREN", 13, "F = FORMATIEREN (ID DER QUELLE)", 13, "I = ABBILD AUS DER REU SCHREIBEN", 13, "RUN/STOP = ENDE, ANDERE TASTE = START", 13, 0
+msgg    .byt 13, "KEIN G64-ABBILD IN DER REU", 13, 0
+imgflag .byt 0
 msgw    .byt 13, "FERTIG. BITTE DISKETTE ENTNEHMEN!", 13, 0
 msga    .byt 13, 18, "ZIEL ABGEBROCHEN", 146, " - DATEN SIND NOCH IN", 13, "DER REU.", 13, 0
 msgn    .byt 13, "FUER EINE WEITERE KOPIE LEERTASTE", 13, "DRUECKEN UND DISKETTE EINLEGEN.", 13, "RUN/STOP = ENDE", 13, 0

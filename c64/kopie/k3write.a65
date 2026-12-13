@@ -156,6 +156,8 @@ wtu     ldx trk                 ; Spur aus der REU holen
         lsr
         lsr
         lsr
+        clc
+        adc #CAPB               ; Aufnahme ab $60000 (v9 G64)
         sta REU+6
         lda nlo,x
         sta REU+7

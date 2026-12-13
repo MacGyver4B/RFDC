@@ -30,12 +30,16 @@
         jmp kgeraete
         jmp ksid
         jmp kziel
+        jmp ksetid              ; $820C A = ID1, X = ID2 (Abbild aus der REU, statt ksid)
 
 kgeraete jsr gstart
         jsr geraete
         lda fdev
         rts
 
+ksetid  sta id1
+        stx id2
+        rts
 ksid    jsr dcmd
         .byt "I0", 0
         jsr rdid

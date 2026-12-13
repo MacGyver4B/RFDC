@@ -8,6 +8,7 @@
 #   leer     unformatierte Diskette (nur $55) - Formatieren mit Quell-ID
 #   andere   formatiert mit ID "ZZ" (Zufallsdaten) - Schnellformat mit Quell-ID vor dem Schreiben
 #   f        wie andere, aber F (Schnellformat mit Quell-ID vor dem Schreiben)
+#   abbild   G64 der Quelle vorab in der REU, Taste I (ohne Lesen), Ziel wie andere
 #   gleich   formatiert mit der Quell-ID "Q9" (andere Daten) - Header bleiben
 # Quelle - D64 mit Zufallsdaten in allen 683 Sektoren (gueltige BAM, ID "Q9"), G64 mit test/d64g64.py.
 # Tasten an festen Punkten (Monitor, Testregel 3)
@@ -64,6 +65,9 @@ case $F in
     andere) cp fremd.g64 ziel.g64; K1='v\\x20' ;;
     f) cp fremd.g64 ziel.g64; K1='vf\\x20' ;;
     gleich) cp gleich.g64 ziel.g64; K1='v\\x20' ;;
+    abbild) cp fremd.g64 ziel.g64; K1='vi'      # G64 der Quelle steht schon in der REU, I = schreiben
+        if [ -n "${REUBIN:-}" ]; then cp "$REUBIN" reu.bin    # REUBIN = fertiges REU-Abbild (z. B. KFF2-Wandlung D64)
+        else python3 -I -c "d=open('quelle.g64','rb').read(); open('reu.bin','wb').write(d+bytes(1048576-len(d)))"; fi ;;
 esac
 # P64=1 - Quelle und Ziel als P64 (Flusswechsel; mit -drive8rpm wie echte Drehzahl)
 ZI=ziel.g64; QU=quelle.g64
@@ -82,7 +86,7 @@ command 3 "disable 3; screenshot \"$W/ende.png\" 2; quit"
 MON
 "$B/src/x64sc" -default -directory "$S/data" -sounddev dummy -warp -seed 1 \
     -drive8wobblefrequency 0 -drive8wobbleamplitude 0 -drive8truedrive \
-    -reu -reusize 1024 -8 $QU -autostartprgmode 1 -autostart "$O/rfdc.prg" \
+    -reu -reusize 1024 -reuimage "$W/reu.bin" -reuimagerw -8 $QU -autostartprgmode 1 -autostart "$O/rfdc.prg" \
     "$@" -moncommands mon.txt -monlog -monlogname mon.log \
     -limitcycles 600000000 -exitscreenshot ende2.png > x.log 2>&1 || true
 $C $ZI -imageinfo >/dev/null 2>&1 || true
@@ -105,6 +109,31 @@ print("Sektoren abweichend:", bad, "von 683")
 PY
 # Ende erreicht? Sonst hing das Programm (z. B. im Verify) - die Sektoren koennen trotzdem
 # stimmen, wenn das Schreiben fertig war. 13.12.: das wurde so eine Weile uebersehen.
+# G64 aus der REU (ab Adresse 0, v9) - als Datei und ueber c1541 gegen die Quelle
+if [ -f reu.bin ]; then
+python3 -I - <<'PY'
+import struct
+r = open("reu.bin", "rb").read()
+if r[:8] != b"GCR-1541":
+    print("REU: kein G64")
+else:
+    n = r[9]; end = 0x0c + n * 8
+    for i in range(n):
+        o = struct.unpack("<I", r[0x0c+i*4:0x10+i*4])[0]
+        if o:
+            end = max(end, o + 2 + struct.unpack("<H", r[o:o+2])[0])
+    open("reu.g64", "wb").write(r[:end])
+    print("REU: G64", end, "Bytes")
+PY
+if [ -f reu.g64 ]; then
+    rm -f g64.d64; $C -format "x,xx" d64 g64.d64 >/dev/null 2>&1
+    sed 's/^attach [^ ]* 8$/attach reu.g64 8/; s/attach ziel.d64 9/attach g64.d64 9/' cmds2 > cmds3
+    $C < cmds3 >/dev/null 2>&1 || true
+    python3 -I -c "
+a=open('quelle.d64','rb').read(); b=open('g64.d64','rb').read()
+print('G64 in der REU - Sektoren abweichend:', sum(1 for i in range(683) if a[i*256:(i+1)*256]!=b[i*256:(i+1)*256]), 'von 683')"
+fi
+fi
 if [ -f ende.png ]; then
     echo "Ende erreicht (ende.png)"
 else
