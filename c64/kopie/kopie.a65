@@ -222,7 +222,12 @@ pk0     lda msgg,x
         jsr CHROUT
         inx
         bne pk0
-pk9     lda #1
+pk9     lda imgflag             ; Taste I ohne G64 - zurueck zur Auswahl (Schalter bleiben)
+        beq pk8
+        lda #0
+        sta $c6
+        jmp pq9
+pk8     lda #1
         sta wabort
         jmp fin
 pk1     lda imgflag             ; Abbild schreiben - ID aus dem G64 (Spur 18)
