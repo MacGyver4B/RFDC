@@ -78,7 +78,8 @@ kc5     lda msgx,x
 kc6     jsr GETIN
         beq kc6
         jmp fdone
-kc4     lda #15
+kc4     jsr bereit              ; 1541 am Bus bereit? (sonst meldet chk15 spaeter)
+        lda #15
         ldx fdv
         ldy #15
         jsr SETLFS
@@ -201,7 +202,13 @@ pskip
         jsr wphase
         lda wabort              ; Ziel abgebrochen - REU bleibt fuer weitere Kopien
         bne fin
-        jsr warte3              ; die 1541 startet nach dem Schreiben neu (w3drv tend)
+        jsr neustart            ; die 1541 startet nach dem Schreiben neu (w3drv tend)
+        jsr chk15               ; I0 - nach dem Neustart kennt das DOS weder Kopfposition
+        lda #$49                ; noch Diskette; der Verify-Lesejob haengt sonst (VICE)
+        jsr CHROUT
+        lda #$30
+        jsr CHROUT
+        jsr CLRCHN
         lda vflag
         beq fin
         jsr vphase
@@ -296,19 +303,72 @@ ck5     jsr GETIN
         cmp #$03
         bne ck5
         jmp fdone
-; --- ~3 s warten (12 x ~0,25 s, unabhaengig von Interrupts). Die 1541 startet nach dem
-;     Schreiben neu; auf echter Hardware (1541-II, 13.12.) hing der erste Befehl danach,
-;     wenn er mitten in den Neustart fiel.
-warte3  lda #12
+; --- Warten, bis die 1541 am Bus bereit ist (statt fest 3 s). Die 1541 startet nach dem
+;     Schreiben neu; auf echter Hardware (1541-II, 13.12.) hing der erste Kernal-Befehl,
+;     wenn er mitten in den Neustart fiel - der Kernal wartet dann ohne Zeitgrenze.
+;     Probe ohne Kernal - ATN ziehen (CLK/DATA frei), ~1 ms warten, DATA low = Quittung
+;     (die 1541 quittiert ATN in Hardware, sobald das DOS die Port-Richtung gesetzt hat),
+;     ATN wieder frei. Alle ~20 ms, hoechstens ~5 s.
+;     bereit - C=1 keine Quittung (der naechste Befehl meldet dann ueber chk15).
+; Nach dem Schreiben - erst abwarten, bis die 1541 den Neustart beginnt (keine ATN-Quittung
+; mehr, die Port-Pins sind nach dem Reset Eingaenge), dann fest ~1,2 s fuer die DOS-
+; Initialisierung (1541-II-ROM in VICE - $EAA0 bis Leerlauf $EBE7 = 1,02 s), dann pruefen,
+; ob sie wieder quittiert. Die 1541 schreibt nach dem letzten Block des C64 noch bis ~1 s
+; weiter - eine Quittung davor kommt noch vom alten Zustand. Hoechstens ~5 s auf den
+; Neustart warten. (Eine "DOS bereit"-Probe mit ATN ohne Byte lieferte in VICE schon
+; 0,16 s nach dem Reset falsch "bereit" - deshalb die feste Zeit.)
+neustart php
+        sei
+        lda #240
         sta cktry
-w3a     ldy #0
-        ldx #0
-w3b     dex
-        bne w3b
-        dey
-        bne w3b
+ns1     jsr probe
+        bcs ns2                 ; keine Quittung - Neustart laeuft
+        jsr p20ms
         dec cktry
-        bne w3a
+        bne ns1
+ns2     lda #6                  ; 6 x 0,2 s
+        sta cktry
+ns3     ldy #160
+        jsr pause
+        dec cktry
+        bne ns3
+        plp
+bereit  php                     ; quittiert die 1541 ATN? (hoechstens ~5 s)
+        sei
+        lda #240
+        sta cktry
+br1     jsr probe
+        bcc br5
+        jsr p20ms
+        dec cktry
+        bne br1
+        plp
+        sec
+        rts
+br5     plp
+        clc
+        rts
+; ATN ziehen (CLK/DATA frei), ~1 ms, DATA lesen, ATN frei. C=0 - Quittung (DATA low).
+probe   lda PA2
+        and #$c7
+        ora #$08
+        sta PA2
+        ldx #200
+pr1     dex
+        bne pr1
+        lda PA2
+        tay
+        and #$f7
+        sta PA2
+        tya
+        asl                     ; Bit 7 (DATA ein, 0 = gezogen) -> C
+        rts
+p20ms   ldy #16
+pause   ldx #0                  ; y x ~1,3 ms
+pa1     dex
+        bne pa1
+        dey
+        bne pause
         rts
 
 prhex   pha

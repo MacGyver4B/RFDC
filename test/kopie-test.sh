@@ -103,4 +103,11 @@ a = open("quelle.d64", "rb").read(); b = open("ziel.d64", "rb").read()
 bad = sum(1 for i in range(683) if a[i*256:(i+1)*256] != b[i*256:(i+1)*256])
 print("Sektoren abweichend:", bad, "von 683")
 PY
+# Ende erreicht? Sonst hing das Programm (z. B. im Verify) - die Sektoren koennen trotzdem
+# stimmen, wenn das Schreiben fertig war. 13.12.: das wurde so eine Weile uebersehen.
+if [ -f ende.png ]; then
+    echo "Ende erreicht (ende.png)"
+else
+    echo "FEHLER: Ende nicht erreicht - Programm haengt (siehe ende2.png)"
+fi
 echo "Dateien: $W (ende.png, mon.log)"
