@@ -119,10 +119,12 @@ sn      dec secs
         lda BUF+327             ; naechste Spur vom C64 (Fuellbyte), 36 = Ende
 te      sta HDR2T
         cmp #36
+        bcs tend
         lda #$e0
-        bcc jx
-        lda #1
-jx      jmp ERRR
+        jmp ERRR
+; v9 - Ende - Laufwerk neu starten wie UJ. $90-$A2 sind DOS-Zellen, Puffertabelle ab $99.
+; Mit Ruecksprung ins DOS nahm die 1541 danach keine Befehle mehr an, Hardware 13.12.
+tend    jmp ($fffc)
 serr    inc errs
         jmp sn
 
@@ -495,8 +497,7 @@ mr0
         sta mk3
         lda hk2
         sta mk2
-        lda $180b
-        ora #$40
+        lda #$40                ; VIA1 T1 im Dauerlauf fuer die Messung
         sta $180b
         lda #<27000
         sta $1806
@@ -524,7 +525,9 @@ mr1a
         lda #$ff
         sta mk3
 mr2     lda #0
-        sta to1
+        sta $180b               ; v9 - T1 wieder einmalig wie beim DOS. Das DOS nutzt T1 als
+        sta to1                 ; Zeitgeber (Sync-Suche, seriell bei der 1541-II ab $FF20) - im
+                                ; Dauerlauf nahm die 1541 danach keine Befehle mehr an
         lda #6
         sta to2
         jsr synct               ; Bytezeit - 256 Bytes im folgenden Datenblock (VIA1-T2)

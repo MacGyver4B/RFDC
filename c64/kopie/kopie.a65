@@ -246,10 +246,23 @@ fw5     cmp #$20                ; Leertaste = weitere Kopie, andere Tasten nicht
 ; --- v9 Diagnose - Kanal 15 zur 1541 als Ausgabe. Antwortet die 1541 nicht (oder ist
 ;     Kanal 15 nicht offen), meldet das Programm Fehler und Aufrufstelle und endet -
 ;     sonst schreibt der Kernal die Befehle auf den Bildschirm und der Ablauf laeuft ins Leere.
-chk15   ldx #15
+chk15   lda #24                 ; bis ~6 s Geduld - nach dem Schreiben startet die 1541 neu
+        sta cktry
+ck0     ldx #15
         jsr CHKOUT
-        bcs ck9
+        bcs ck7
         rts
+ck7     sta ckerr
+        jsr CLRCHN
+        ldy #0                  ; ~0,25 s warten (auch bei gesperrten Interrupts)
+        ldx #0
+ck8     dex
+        bne ck8
+        dey
+        bne ck8
+        dec cktry
+        bne ck0
+        lda ckerr
 ck9     sta ckerr
         jsr CLRCHN
         pla                     ; Ruecksprungadresse = Aufrufstelle + 2
@@ -298,6 +311,7 @@ ph2     adc #$30
 msgk    .byt 13, 18, "1541 ANTWORTET NICHT", 146, " (FEHLER ", 0
 msgk2   .byt ") BEI $", 0
 ckerr   .byt 0
+cktry   .byt 0
 ckpc    .byt 0, 0
 vflag   .byt 0
 
