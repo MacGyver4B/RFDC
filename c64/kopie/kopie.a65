@@ -37,6 +37,8 @@ KGER    = $8200                 ; Formatteil (t3.a65 -DKOPIE)
 KSID    = $8203
 KZIEL   = $8206
 KSETID  = $8209                 ; A = ID1, X = ID2 (Abbild aus der REU)
+KGETID  = $820C                 ; -> A = ID1, X = ID2
+KREU    = $820F                 ; A = "G" / "A" - Wandlung im KFF2 (C = 1 ohne KFF2)
 
 main    lda #0
         sta $f6
@@ -182,7 +184,7 @@ pq6     sta $0400+39
 pq5     jsr KSID                ; Quell-ID (fuer das Formatieren des Ziels)
         lda #0
         sta imgflag
-        lda #CAPB               ; Aufnahme ab $60000 - ab REU 0 steht danach das G64
+        lda #CAPB               ; Aufnahme ab $60000 - ab REU 0 baut das KFF2 das G64
         sta rbank
 #ifdef SKIPRD
         jmp pskip               ; Test - REU ist schon gefuellt
@@ -213,24 +215,25 @@ pb2     lda used,x
         sta rdup                ; (WPSW) raeumt das DOS beim naechsten Befehl auf
         sta rdstart
 pf      jsr rdall
-        jsr mkg64               ; Aufnahme -> G64 ab REU 0 (bleibt stehen, KFF2 speichert)
-pskip   jsr g64cap              ; G64 -> Aufnahme (auch nach dem Lesen - Verify prueft gegen
-        bcc pk1                 ; das umgewandelte G64)
-        ldx #0
+        jsr infow               ; Infoblock (Spuren, ID) in die REU
+        lda #"G"                ; mit KFF2 - Aufnahme -> G64 ab REU 0 (speichern im KFF2-Menue)
+        jsr KREU
+pskip   lda imgflag             ; Taste I - Abbild aus der REU
+        beq pk1
+        lda #"A"                ; mit KFF2 - G64 -> Aufnahme; ohne (oder ohne G64) gilt die
+        jsr KREU                ; Aufnahme, die schon in der REU steht
+        jsr infor
+        bcc pk1
+        ldx #0                  ; kein Abbild - Meldung, zurueck zur Auswahl (Schalter bleiben)
 pk0     lda msgg,x
         beq pk9
         jsr CHROUT
         inx
         bne pk0
-pk9     lda imgflag             ; Taste I ohne G64 - zurueck zur Auswahl (Schalter bleiben)
-        beq pk8
-        lda #0
+pk9     lda #0
         sta $c6
         jmp pq9
-pk8     lda #1
-        sta wabort
-        jmp fin
-pk1     lda imgflag             ; Abbild schreiben - ID aus dem G64 (Spur 18)
+pk1     lda imgflag             ; Abbild schreiben - ID aus dem Infoblock
         beq pk2
         lda gid1
         ldx gid2
@@ -604,7 +607,7 @@ src     lda $ffff,x
 #include "k3write.a65"
 #include "k3verify.a65"
 #include "k3bam.a65"
-#include "k3g64.a65"
+#include "k3img.a65"
 
 stepcmd .byt $4d, $2d, $57, $07, $1c, 1, $20
 acrcmd  .byt $4d, $2d, $57, $0b, $1c, 1, $40
@@ -714,7 +717,7 @@ msgx    .byt 13, "TASTE = ENDE", 13, 0
 fdv     .byt 8
 wabort  .byt 0
 msgq    .byt 13, "QUELLDISKETTE EINLEGEN", 13, "V = VERIFY, B = NUR BELEGTE SPUREN", 13, "F = FORMATIEREN (ID DER QUELLE)", 13, "I = ABBILD AUS DER REU SCHREIBEN", 13, "RUN/STOP = ENDE, ANDERE TASTE = START", 13, 0
-msgg    .byt 13, "KEIN G64-ABBILD IN DER REU", 13, 0
+msgg    .byt 13, "KEIN ABBILD IN DER REU", 13, 0
 imgflag .byt 0
 msgw    .byt 13, "FERTIG. BITTE DISKETTE ENTNEHMEN!", 13, 0
 msga    .byt 13, 18, "ZIEL ABGEBROCHEN", 146, " - DATEN SIND NOCH IN", 13, "DER REU.", 13, 0

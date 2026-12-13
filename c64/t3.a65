@@ -30,7 +30,10 @@
         jmp kgeraete
         jmp ksid
         jmp kziel
-        jmp ksetid              ; $820C A = ID1, X = ID2 (Abbild aus der REU, statt ksid)
+        jmp ksetid              ; $8209 A = ID1, X = ID2 (Abbild aus der REU, statt ksid)
+        jmp kgetid              ; $820C -> A = ID1, X = ID2 (Quell-ID fuer den Infoblock)
+        jmp kreu                ; $820F A = "G" (Aufnahme -> G64) / "A" (G64 -> Aufnahme)
+                                ;       an das KFF2, C = 1 ohne KFF2 oder bei Fehler
 
 kgeraete jsr gstart
         jsr geraete
@@ -40,6 +43,61 @@ kgeraete jsr gstart
 ksetid  sta id1
         stx id2
         rts
+kgetid  lda id1
+        ldx id2
+        rts
+; Befehl R-G / R-A an das KFF2 (eigene Datei 14 - Kanal 15 der 1541 bleibt offen)
+kreu    sta krcmd+2
+        lda kdev
+        beq kre9
+        lda #14
+        ldx kdev
+        ldy #15
+        jsr SETLFS
+        lda #0
+        jsr SETNAM
+        jsr OPEN
+        bcs kre8
+        ldx #14
+        jsr CHKOUT
+        bcs kre8
+        ldy #0
+kre1    lda krcmd,y
+        jsr CHROUT
+        iny
+        cpy #3
+        bne kre1
+        jsr CLRCHN
+        ldx #14
+        jsr CHKIN
+        jsr CHRIN               ; zwei Ziffern - "00" = gut
+        sta krst
+        jsr CHRIN
+        sta krst+1
+kre2    jsr CHRIN               ; Rest der Meldung bis CR
+        cmp #13
+        beq kre3
+        lda $90
+        beq kre2
+kre3
+        jsr CLRCHN
+        lda #14
+        jsr CLOSE
+        lda krst
+        cmp #"0"
+        bne kre9
+        lda krst+1
+        cmp #"0"
+        bne kre9
+        clc
+        rts
+kre8    jsr CLRCHN
+        lda #14
+        jsr CLOSE
+kre9    sec
+        rts
+krcmd   .byt "R-G"
+krst    .byt 0, 0
 ksid    jsr dcmd
         .byt "I0", 0
         jsr rdid

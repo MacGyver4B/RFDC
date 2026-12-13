@@ -1,0 +1,74 @@
+; k3img.a65 - Aufnahme in der REU und Abbild (G64) - Teil des Kopierprogramms
+;
+; Die Aufnahme liegt ab $60000 (Spur t bei $60000 + t*$2000, Aufbau wie der Lesecode),
+; die Verify-Aufnahme ab $B0000. Kopiert wird immer direkt aus der Aufnahme - das geht
+; mit jeder REU.
+;
+; Infoblock bei $5FF00 (43 Bytes) - "RFDC", 1, ID1, ID2, used[0..35]. Damit laesst sich
+; eine gesicherte und wiederhergestellte REU mit Taste I schreiben.
+;
+; Mit KFF2 wandelt der ARM - R-G (nach dem Lesen) Aufnahme -> G64 ab REU 0 - das KFF2
+; speichert es ueber "REU speichern?" (verlustfrei als D64); R-A (Taste I) G64 -> Aufnahme
+; und Infoblock.
+
+CAPB    = 6                     ; Aufnahme ab $60000
+VERB    = $0b                   ; Verify-Aufnahme ab $B0000
+
+; --- Infoblock in die REU
+infow   jsr KGETID
+        sta ibuf+5
+        stx ibuf+6
+        ldx #35
+iw1     lda used,x
+        sta ibuf+7,x
+        dex
+        bpl iw1
+        lda #$90
+        bne idma
+; --- Infoblock aus der REU -> used[], gid1/gid2. C = 1, wenn keiner da ist
+infor   lda #$91
+        jsr idma
+        ldx #4
+ir1     lda ibuf,x
+        cmp imagic,x
+        bne ir9
+        dex
+        bpl ir1
+        lda ibuf+5
+        sta gid1
+        lda ibuf+6
+        sta gid2
+        ldx #35
+ir2     lda ibuf+7,x
+        sta used,x
+        dex
+        bpl ir2
+        clc
+        rts
+ir9     sec
+        rts
+idma    pha
+        lda #<ibuf
+        sta REU+2
+        lda #>ibuf
+        sta REU+3
+        lda #$00
+        sta REU+4
+        lda #$ff
+        sta REU+5
+        lda #$05
+        sta REU+6
+        lda #43
+        sta REU+7
+        lda #0
+        sta REU+8
+        sta REU+10
+        pla
+        sta REU+1
+        rts
+
+imagic  .byt "RFDC", 1
+ibuf    .byt "RFDC", 1, 0, 0
+        .dsb 36, 0
+gid1    .byt 0
+gid2    .byt 0

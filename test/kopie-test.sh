@@ -8,7 +8,7 @@
 #   leer     unformatierte Diskette (nur $55) - Formatieren mit Quell-ID
 #   andere   formatiert mit ID "ZZ" (Zufallsdaten) - Schnellformat mit Quell-ID vor dem Schreiben
 #   f        wie andere, aber F (Schnellformat mit Quell-ID vor dem Schreiben)
-#   abbild   G64 der Quelle vorab in der REU, Taste I (ohne Lesen), Ziel wie andere
+#   abbild   Taste I (ohne Lesen) - REU aus REUBIN oder vom vorigen Lauf in WORK, Ziel wie andere
 #   gleich   formatiert mit der Quell-ID "Q9" (andere Daten) - Header bleiben
 # Quelle - D64 mit Zufallsdaten in allen 683 Sektoren (gueltige BAM, ID "Q9"), G64 mit test/d64g64.py.
 # Tasten an festen Punkten (Monitor, Testregel 3)
@@ -66,8 +66,9 @@ case $F in
     f) cp fremd.g64 ziel.g64; K1='vf\\x20' ;;
     gleich) cp gleich.g64 ziel.g64; K1='v\\x20' ;;
     abbild) cp fremd.g64 ziel.g64; K1='vi'      # G64 der Quelle steht schon in der REU, I = schreiben
-        if [ -n "${REUBIN:-}" ]; then cp "$REUBIN" reu.bin    # REUBIN = fertiges REU-Abbild (z. B. KFF2-Wandlung D64)
-        else python3 -I -c "d=open('quelle.g64','rb').read(); open('reu.bin','wb').write(d+bytes(1048576-len(d)))"; fi ;;
+        # REU mit Aufnahme und Infoblock - REUBIN, sonst reu.bin eines vorigen Laufs in WORK
+        if [ -n "${REUBIN:-}" ]; then cp "$REUBIN" reu.bin
+        elif [ ! -f reu.bin ]; then echo "abbild: erst einen anderen Fall mit demselben WORK laufen lassen (oder REUBIN)"; exit 1; fi ;;
 esac
 # P64=1 - Quelle und Ziel als P64 (Flusswechsel; mit -drive8rpm wie echte Drehzahl)
 ZI=ziel.g64; QU=quelle.g64
@@ -84,11 +85,52 @@ command 2 "disable 2; attach \"$W/$ZI\" 8; keybuf \\\\x20"
 trace exec \$$FW2
 command 3 "disable 3; screenshot \"$W/ende.png\" 2; quit"
 MON
+if [ -n "${KFF2:-}" ]; then
+    # KFF2-HLE - RFDC als Utility "RFDC" im Launcher (F3, RETURN), REU = die von VICE,
+    # R-G / R-A rechnet die Firmware-Bibliothek
+    [ -x x64sc-kff2 ] || "$KFF2/firmware/hle/test/vice-link.sh" "$W/x64sc-kff2" >/dev/null
+    LB=$KFF2/launcher/build/KungFuLauncher_v2.XX
+    ANCHOR=$(python3 -I - "$LB" <<'PY'
+import sys
+lbl = {}
+for line in open(sys.argv[1] + ".bin.lbl"):
+    f = line.split()
+    lbl[f[2]] = int(f[1], 16)
+b = open(sys.argv[1] + ".bin", "rb").read()
+w, i = lbl["._waitRelease"], lbl["._menuLoop"] - 0x8000
+print("%04x" % (0x8000 + b.index(bytes([0x20, w & 0xff, w >> 8]), i) + 3))
+PY
+)
+    python3 -I - <<'PY'
+c = b"KFF2\x01" + bytes([0]) + bytes(2) + bytes(4) + bytes([0]) + bytes(6)
+c += bytes(1 + 256 + 128) + b"/".ljust(512, b"\0") + bytes(128)
+c += b"RFDC".ljust(17, b"\0") + b"/RFDC.PRG".ljust(256, b"\0") + bytes(273 * 9)
+assert len(c) == 3774
+open("cfg.bin", "wb").write(c)
+PY
+    cat >> mon.txt <<MON
+trace exec \$$ANCHOR
+command 4 "disable 4; keybuf \\\\x86"
+trace exec \$$ANCHOR
+ignore 5 1
+command 5 "disable 5; keybuf \\\\x0d"
+MON
+    rm -f sd.img; truncate -s 128M sd.img
+    mkfs.fat -F 32 -n KFF2 sd.img >/dev/null
+    mcopy -i sd.img "$O/rfdc.prg" ::RFDC.PRG
+    mcopy -i sd.img cfg.bin ::.KFF2.cfg
+    ./x64sc-kff2 -default -directory "$S/data" -sounddev dummy -warp -seed 1 \
+        -drive8wobblefrequency 0 -drive8wobbleamplitude 0 -drive8truedrive \
+        -reu -reusize 1024 -reuimage "$W/reu.bin" -reuimagerw -8 $QU -cartkff2 sd.img \
+        "$@" -moncommands mon.txt -monlog -monlogname mon.log \
+        -limitcycles 700000000 -exitscreenshot ende2.png > x.log 2>&1 || true
+else
 "$B/src/x64sc" -default -directory "$S/data" -sounddev dummy -warp -seed 1 \
     -drive8wobblefrequency 0 -drive8wobbleamplitude 0 -drive8truedrive \
     -reu -reusize 1024 -reuimage "$W/reu.bin" -reuimagerw -8 $QU -autostartprgmode 1 -autostart "$O/rfdc.prg" \
     "$@" -moncommands mon.txt -monlog -monlogname mon.log \
     -limitcycles 600000000 -exitscreenshot ende2.png > x.log 2>&1 || true
+fi
 $C $ZI -imageinfo >/dev/null 2>&1 || true
 rm -f ziel.d64
 $C -format "x,xx" d64 ziel.d64 >/dev/null 2>&1
@@ -114,8 +156,13 @@ if [ -f reu.bin ]; then
 python3 -I - <<'PY'
 import struct
 r = open("reu.bin", "rb").read()
+i = r[0x5ff00:0x5ff00+43]
+if i[:5] == b"RFDC\x01":
+    print("REU-Infoblock: ID %s%s, Spuren %d" % (chr(i[5]), chr(i[6]), sum(i[8:43])))
+else:
+    print("REU: kein Infoblock")
 if r[:8] != b"GCR-1541":
-    print("REU: kein G64")
+    print("REU: kein G64 (ohne KFF2 richtig)")
 else:
     n = r[9]; end = 0x0c + n * 8
     for i in range(n):

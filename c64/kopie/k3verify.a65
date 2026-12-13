@@ -97,7 +97,7 @@ vtrack  lda #0
         sta verr
         ldx trk
         jsr zoneof
-        lda #>VSRC               ; Quelle - Aufnahme aus dem G64 (CAPB)
+        lda #>VSRC               ; Quelle - Aufnahme (CAPB)
         ldy #CAPB
         jsr vfetch
         lda #>VDST               ; Ziel - Verify-Aufnahme (VERB)
