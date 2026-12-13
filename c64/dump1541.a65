@@ -69,6 +69,8 @@ s3      lda msg2,x
         jsr CHROUT
         inx
         bne s3
+        lda #0                  ; Tastaturpuffer leeren
+        sta $c6
 s4      jsr GETIN               ; Nummer 0-9
         cmp #$30
         bcc s4

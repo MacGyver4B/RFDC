@@ -75,6 +75,8 @@ kc5     lda msgx,x
         jsr CHROUT
         inx
         bne kc5
+        lda #0
+        sta $c6
 kc6     jsr GETIN
         beq kc6
         jmp fdone
@@ -115,6 +117,8 @@ pqe     lda #0                  ; Schalter aus (vflag liegt in der Zero Page, BA
         jmp pq5
 #endif
         jsr pshow
+        lda #0                  ; Tastaturpuffer leeren - nur Eingaben nach der Frage zaehlen
+        sta $c6
 pq9     jsr GETIN               ; V = Verify, B = nur belegte Spuren (umschalten), RUN/STOP = Ende, sonst Start
         beq pq9
         cmp #$03
@@ -242,6 +246,8 @@ fw4     lda msgn,x
         jsr CHROUT
         inx
         bne fw4
+        lda #0                  ; Tastaturpuffer leeren - am 13.12. startete eine Taste aus dem
+        sta $c6                 ; Puffer ungewollt eine weitere Kopie
 fw2     jsr GETIN
         beq fw2
         cmp #$03                ; RUN/STOP = Ende
@@ -299,6 +305,8 @@ ck4     lda ckpc+1
         jsr prhex
         lda #13
         jsr CHROUT
+        lda #0
+        sta $c6
 ck5     jsr GETIN
         cmp #$03
         bne ck5

@@ -57,6 +57,8 @@ kziel   sta kforce
         cli
 kz1     jsr prt
         .byt 13, "ZIELDISKETTE EINLEGEN - TASTE", 13, "(RUN/STOP = ABBRUCH)", 13, 0
+        lda #0                  ; Tastaturpuffer leeren - nur Tasten nach der Meldung zaehlen
+        sta $c6
 kz2     jsr GETIN
         beq kz2
         cmp #3
@@ -1062,11 +1064,13 @@ ps2     lda #13
         jmp CHROUT
 
 ; --- J/N abfragen, Carry = J
-janein  jsr GETIN
+janein  lda #0                  ; Tastaturpuffer leeren - nur Eingaben nach der Frage
+        sta $c6
+jn0     jsr GETIN
         cmp #"J"
         beq jn1
         cmp #"N"
-        bne janein
+        bne jn0
         clc
         rts
 jn1     sec
@@ -1077,6 +1081,7 @@ eingabe sta emax
         lda #0
         sta elen
         sta $cc                 ; Cursor blinkt
+        sta $c6                 ; Tastaturpuffer leeren
 ei1     jsr GETIN
         beq ei1
         sta etmp
