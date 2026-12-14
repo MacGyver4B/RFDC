@@ -13,7 +13,8 @@
 #   Mit KFF2=<KungFuFlash2, Branch hle> laeuft RFDC mit KFF2-HLE (Start ueber den Launcher,
 #   R-G/R-A/R-N in der Firmware). Nur dann zusaetzlich -
 #   speichern  wie gleich, danach S und RETURN - /RFDC/RFDC_QUELLE.D64 auf der SD-Karte
-#   laden      leere REU, Taste I, Eingabe TEST.G64 (liegt in /RFDC/) - Ziel wie andere
+#   laden      leere REU, Taste I, erst XX.G64 (gibt es nicht - Meldung, neue Eingabe),
+#              dann TEST.G64 (liegt in /RFDC/) - Ziel wie andere
 #   Achtung - mit KFF2 linkt vice-link.sh x64sc im VICEBUILD neu. Nicht parallel zu
 #   anderen Laeufen mit demselben VICEBUILD starten (am 14.12. so passiert).
 # Quelle - D64 mit Zufallsdaten in allen 683 Sektoren (gueltige BAM, ID "Q9"), G64 mit test/d64g64.py.
@@ -34,7 +35,7 @@ rm -f ende.png ende2.png   # alte Ergebnisse (sonst meldet ein haengender Lauf "
 xa -l kopie.lab -o "$W/xa1.bin" "$O/kopie.a65" 2>/dev/null || (cd "$O" && xa -l "$W/kopie.lab" -o "$W/xa1.bin" kopie.a65 2>/dev/null)
 (cd "$O" && xa -DKOPIE=1 -l "$W/kfmt.lab" -o "$W/xa2.bin" t3.a65 2>/dev/null)
 adr() { awk -F', ' -v n="$1" '$1 == n { print substr($2, 3) }' "$2"; }
-PQ9=$(adr pq9 kopie.lab); FW2=$(adr fw2 kopie.lab); KZ2=$(adr kz2 kfmt.lab); EI1=$(adr ei1 kfmt.lab)
+PQ9=$(adr pq9 kopie.lab); FW2=$(adr fw2 kopie.lab); KZ2=$(adr kz2 kfmt.lab); EI1=$(adr ei1 kfmt.lab); KL8B=$(adr kl8b kfmt.lab)
 
 python3 -I - <<'PY'
 import random
@@ -139,7 +140,7 @@ MON
     ;;
     laden) cat >> mon.txt <<MON
 trace exec \$$EI1
-command 4 "disable 4; keybuf test.g64\\\\x0d"
+command 4 "disable 4; keybuf xx.g64\\\\x0d"
 trace exec \$$PQ9
 ignore 5 1
 command 5 "disable 5"
@@ -175,6 +176,15 @@ trace exec \$$ANCHOR
 ignore 7 1
 command 7 "disable 7; keybuf \\\\x0d"
 MON
+    if [ "$F" = laden ]; then    # erst ein Name, den es nicht gibt - Fehler, neue Eingabe, TEST.G64
+        cat >> mon.txt <<MON
+trace exec \$$KL8B
+command 8 "disable 8; enable 9"
+trace exec \$$EI1
+disable 9
+command 9 "disable 9; keybuf test.g64\\\\x0d"
+MON
+    fi
     rm -f sd.img; truncate -s 128M sd.img
     mkfs.fat -F 32 -n KFF2 sd.img >/dev/null
     mcopy -i sd.img "$O/rfdc.prg" ::RFDC.PRG

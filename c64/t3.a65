@@ -256,14 +256,14 @@ kload   lda kdev
         bne kl0
         clc
         rts
-kl0     ldx #6
+kl0     jsr prt
+        .byt 13, "ABBILD (RETURN BEI ORDNER = REU-INHALT)", 13, 0
+klneu   ldx #6                  ; Vorgabe "/RFDC/" - auch nach einem Fehler
         stx elen
-kl1     lda krs+3,x             ; "/RFDC/"
+kl1     lda krs+3,x
         sta ebuf-1,x
         dex
         bne kl1
-        jsr prt
-        .byt 13, "ABBILD (RETURN BEI ORDNER = REU-INHALT)", 13, 0
         lda #38
         jsr eingabv
         ldx elen
@@ -294,20 +294,75 @@ kl2     lda ebuf,x
         jsr kcmd
         bcs kl8
         lda dst
-        beq kl9
+        bne kl8
+kl9     clc                     ; geladen oder REU-Inhalt
+        rts
 kl8     jsr prt
         .byt 18, "NICHT GELADEN", 146, " ", 0
         jsr kvdsts
+        lda #0                  ; Meldung ~2 s stehen lassen (oder bis Taste)
+        sta $c6
+        lda JIFFY
+        clc
+        adc #120
+        sta kwt
+kl8a    jsr GETIN
+        bne kl8b
+        lda JIFFY
+        cmp kwt
+        bne kl8a
+kl8b    sec                     ; Cursorzeile jetzt - 3 = Eingabezeile (danach "LADE ...",
+        jsr PLOT                ; Meldung); diese drei Zeilen loeschen
+        txa
         sec
-        rts
-kl9     clc
-        rts
+        sbc #3
+        sta kzl
+        ldy #3
+kl8c    ldx kzl                 ; Zeile im Bildschirmspeicher ($0400 + 40 * Zeile)
+        lda #0
+        sta kpt
+        lda #4
+        sta kpt+1
+kl8d    dex
+        bmi kl8e
+        clc
+        lda kpt
+        adc #40
+        sta kpt
+        bcc kl8d
+        inc kpt+1
+        bcs kl8d
+kl8e    tya
+        pha
+        ldy #39
+        lda #32
+kl8f    sta (kpt),y
+        dey
+        bpl kl8f
+        pla
+        tay
+        inc kzl
+        dey
+        bne kl8c
+        lda kzl                 ; Cursor an den Anfang der Eingabezeile
+        sec
+        sbc #3
+        tax
+        sta kzl
+        ldy #0
+        clc
+        jsr PLOT
+        jmp klneu
 
 krn     .byt "R-N"
 krs     .byt "R-S:/RFDC/", 0
 kext    .byt "D"
 knr     .byt "0"
+kpt     = $fb                   ; Zeiger Bildschirmzeile (kload)
+PLOT    = $fff0
 kcl     .byt 0
+kwt     .byt 0
+kzl     .byt 0
 kxt     .byt 0
 kcb     .dsb 64, 0
 ksid    jsr dcmd
