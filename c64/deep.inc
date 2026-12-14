@@ -8,7 +8,7 @@
 ; pbuf (4 Bytes). Carry = Laufwerk haengt.
 
 deep    jsr prt
-        .byt "LOESCHE SPUR ", 0
+        .byt "ERASING TRACK ", 0
         lda dvon
         jsr pnum8
         jsr prt
@@ -16,7 +16,7 @@ deep    jsr prt
         lda dbis
         jsr pnum8
         jsr prt
-        .byt " MIT HALBSPUREN ...", 13, 0
+        .byt " WITH HALF TRACKS ...", 13, 0
         lda #<dcbin
         sta src
         lda #>dcbin
@@ -92,7 +92,7 @@ dp5
         sbc t0+1
         sta d0+1
         jsr prt
-        .byt "GELOESCHT IN ", 0
+        .byt "ERASED IN ", 0
         jsr pzeit
         jsr prt
         .byt " S", 13, 0

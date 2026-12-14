@@ -477,8 +477,8 @@ ph1     cmp #10
         adc #6
 ph2     adc #$30
         jmp CHROUT
-msgk    .byt 13, 18, "1541 ANTWORTET NICHT", 146, " (FEHLER ", 0
-msgk2   .byt ") BEI $", 0
+msgk    .byt 13, 18, "1541 NOT RESPONDING", 146, " (ERROR ", 0
+msgk2   .byt ") AT $", 0
 ckerr   .byt 0
 cktry   .byt 0
 ckpc    .byt 0, 0
@@ -766,16 +766,16 @@ cpyop   cpy #0
         rts
 
 msgt    .byt "RFDC V9 - REU FAST DISK COPY", 13, 13, 0
-msgx    .byt 13, "TASTE = ENDE", 13, 0
+msgx    .byt 13, "PRESS A KEY TO EXIT", 13, 0
 fdv     .byt 8
 wabort  .byt 0
-msgq    .byt 13, "QUELLDISKETTE EINLEGEN", 13, "V = VERIFY, B = NUR BELEGTE SPUREN", 13, "F = FORMATIEREN (ID DER QUELLE)", 13, "I = ABBILD SCHREIBEN (SD ODER REU)", 13, "RUN/STOP = ENDE, ANDERE TASTE = START", 13, 0
-msgg    .byt 13, "KEIN ABBILD IN DER REU", 13, 0
-msgs    .byt "S = ALS ABBILD AUF SD SPEICHERN", 13, 0
+msgq    .byt 13, "INSERT THE SOURCE DISK", 13, "V = VERIFY, B = USED TRACKS ONLY", 13, "F = FORMAT (WITH THE SOURCE ID)", 13, "I = WRITE AN IMAGE (SD OR REU)", 13, "RUN/STOP = EXIT, OTHER KEY = START", 13, 0
+msgg    .byt 13, "NO IMAGE IN THE REU", 13, 0
+msgs    .byt "S = SAVE AS IMAGE ON SD", 13, 0
 imgflag .byt 0
-msgw    .byt 13, "FERTIG. BITTE DISKETTE ENTNEHMEN!", 13, 0
-msga    .byt 13, 18, "ZIEL ABGEBROCHEN", 146, " - DATEN SIND NOCH IN", 13, "DER REU.", 13, 0
-msgn    .byt 13, "FUER EINE WEITERE KOPIE LEERTASTE", 13, "DRUECKEN UND DISKETTE EINLEGEN.", 13, "RUN/STOP = ENDE", 13, 0
+msgw    .byt 13, "DONE. PLEASE REMOVE THE DISK!", 13, 0
+msga    .byt 13, 18, "TARGET ABORTED", 146, " - THE DATA IS STILL", 13, "IN THE REU.", 13, 0
+msgn    .byt 13, "FOR ANOTHER COPY INSERT A DISK AND", 13, "PRESS SPACE.", 13, "RUN/STOP = EXIT", 13, 0
 
         .dsb (256-(*&255))&255, 0
 drvbin  .bin 0,0,"n3drv.bin"

@@ -45,19 +45,19 @@ ge5     inc gnr
         cmp #12
         bcc ge4
         jsr prt
-        .byt 18, "KEINE 1541 AUF GERAET 8-11", 146, 13, 0
+        .byt 18, "NO 1541 ON DEVICE 8-11", 146, 13, 0
         sec
         rts
 ge6     lda gnr
         sta fdev
         jsr prt
-        .byt "1541 AUF GERAET ", 0
+        .byt "1541 ON DEVICE ", 0
         lda fdev
         jsr gzahl
         lda kdev
         beq ge7
         jsr prt
-        .byt ", KFF2 AUF ", 0
+        .byt ", KFF2 ON ", 0
         lda kdev
         jsr gzahl
 ge7     jsr prt

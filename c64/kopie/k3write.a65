@@ -660,7 +660,7 @@ sb      tax
 
 wkey2   .dsb 21, 0
 wkey3   .dsb 21, 0
-msgz    .byt 13, "ZIELDISKETTE EINLEGEN", 13, 0
+msgz    .byt 13, "INSERT THE TARGET DISK", 13, 0
 zsec    .byt 21, 19, 18, 17
 zordlo  .byt <ord21, <ord19, <ord18, <ord17
 zordhi  .byt >ord21, >ord19, >ord18, >ord17

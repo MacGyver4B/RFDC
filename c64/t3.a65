@@ -165,8 +165,8 @@ kv1     lda dsts+3,x
 kvn     ldx #0
 kv2     stx elen
         jsr prt
-        .byt 13, "SPEICHERN (RETURN OHNE NAME = NEIN)", 13
-        .byt "NAME OHNE ENDUNG (D64/G64 WAEHLT RFDC)", 13, "/RFDC/", 0
+        .byt 13, "SAVE (RETURN WITHOUT NAME = NO)", 13
+        .byt "NAME WITHOUT .D64/.G64 (RFDC PICKS)", 13, "/RFDC/", 0
         lda #20
         jsr eingabv
         ldx elen                ; eingetippte Endung .D64 / .G64 weglassen
@@ -250,11 +250,11 @@ kv11    inc knr
         cmp #"9"+1
         bne kv4
 kvf     jsr prt
-        .byt 18, "NICHT GESPEICHERT", 146, " ", 0
+        .byt 18, "NOT SAVED", 146, " ", 0
         jsr kvdsts
         jmp kvra
 kvok    jsr prt
-        .byt "GESPEICHERT ALS ", 0
+        .byt "SAVED AS ", 0
         ldx #4                  ; Name aus dem Befehl (hinter "R-S:")
 kvo1    cpx kcl
         beq kvo2
@@ -282,7 +282,7 @@ kload   lda kdev
         clc
         rts
 kl0     jsr prt
-        .byt 13, "ABBILD (RETURN BEI ORDNER = REU-INHALT)", 13, 0
+        .byt 13, "IMAGE (RETURN ON FOLDER = REU CONTENT)", 13, 0
 klneu   ldx #6                  ; Vorgabe "/RFDC/" - auch nach einem Fehler
         stx elen
 kl1     lda krs+3,x
@@ -315,7 +315,7 @@ kl2     lda ebuf,x
         adc #4
         sta kcl
         jsr prt
-        .byt "LADE ...", 13, 0
+        .byt "LOADING ...", 13, 0
         jsr kcmd
         bcs kl8
         lda dst
@@ -323,7 +323,7 @@ kl2     lda ebuf,x
 kl9     clc                     ; geladen oder REU-Inhalt
         rts
 kl8     jsr prt
-        .byt 18, "NICHT GELADEN", 146, " ", 0
+        .byt 18, "NOT LOADED", 146, " ", 0
         jsr kvdsts
         lda #0                  ; Meldung ~2 s stehen lassen (oder bis Taste)
         sta $c6
@@ -416,7 +416,7 @@ kziel   sta kforce
         sta kforce
         jmp st6
 kz1     jsr prt
-        .byt 13, "ZIELDISKETTE EINLEGEN - TASTE", 13, "(RUN/STOP = ABBRUCH)", 13, 0
+        .byt 13, "INSERT THE TARGET DISK - PRESS A KEY", 13, "(RUN/STOP = ABORT)", 13, 0
         lda #0                  ; Tastaturpuffer leeren - nur Tasten nach der Meldung zaehlen
         sta $c6
 kz2     jsr GETIN
@@ -446,9 +446,9 @@ start   jsr gstart          ; Ladegeraet merken (vor jedem SETLFS)
         .byt 147, 5, "RFDC DEEPCLEAN", 13, 13, 0
 #else
 #ifdef WERKZEUG
-        .byt 147, 5, "RFDC SCHNELLFORMAT", 13, 13, 0
+        .byt 147, 5, "RFDC QUICK FORMAT", 13, 13, 0
 #else
-        .byt 147, 5, "RFDC V9 - TEST 3 - SCHNELLFORMAT", 13, 13, 0
+        .byt 147, 5, "RFDC V9 - TEST 3 - QUICK FORMAT", 13, 13, 0
 #endif
 #endif
         ldx #0                  ; Vorgaben
@@ -508,7 +508,7 @@ st3     jsr prt
 st4
 #ifndef DEEPCLEAN
         jsr prt
-        .byt 13, "VERIFY JEDER SPUR (J/N)?", 13, 0
+        .byt 13, "VERIFY EACH TRACK (Y/N)?", 13, 0
         lda #0
         sta vfy
         jsr janein
@@ -518,9 +518,9 @@ st4
         .byt 13, 0
 runde   jsr prt
 #ifdef DEEPCLEAN
-        .byt "ALLE DATEN GEHEN VERLOREN.", 13, "DISKETTE EINLEGEN - LOESCHEN (J/N)?", 13, 0
+        .byt "ALL DATA WILL BE LOST.", 13, "INSERT THE DISK - ERASE (Y/N)?", 13, 0
 #else
-        .byt "ALLE DATEN GEHEN VERLOREN.", 13, "DISKETTE EINLEGEN - FORMATIEREN (J/N)?", 13, 0
+        .byt "ALL DATA WILL BE LOST.", 13, "INSERT THE DISK - FORMAT (Y/N)?", 13, 0
 #endif
         jsr janein
         bcs st5
@@ -534,7 +534,7 @@ st5
 st5a    jsr dopen
         bcc st6
         jsr prt
-        .byt 18, "LAUFWERK ANTWORTET NICHT", 146, 13, 0
+        .byt 18, "DRIVE NOT RESPONDING", 146, 13, 0
         jmp schluss
 st6     jsr uhran
         lda #<$1c00             ; Schreibschutz
@@ -546,7 +546,7 @@ st6     jsr uhran
         and #$10
         bne st7
         jsr prt
-        .byt 18, "SCHREIBGESCHUETZT", 146, 13, 0
+        .byt 18, "WRITE PROTECTED", 146, 13, 0
 #ifdef KOPIE
         jmp kz1
 #endif
@@ -569,11 +569,11 @@ st7     jsr zeit
         cmp id2
         bne kz5
         jsr prt
-        .byt "ZIEL HAT DIE QUELL-ID - HEADER BLEIBEN", 13, 0
+        .byt "TARGET HAS THE SOURCE ID - KEEP HEADERS", 13, 0
         clc
         rts
 kz5     jsr prt
-        .byt 147, "ZIEL WIRD FORMATIERT (ID ", 0
+        .byt 147, "FORMATTING THE TARGET (ID ", 0
         lda id1
         jsr CHROUT
         lda id2
@@ -590,7 +590,7 @@ st8
 
 ; ---------- Messung
         jsr prt
-        .byt "LADE LAUFWERKSCODE ...", 13, 0
+        .byt "LOADING DRIVE CODE ...", 13, 0
         lda #1                  ; bleib = 1, vonhs = 0 (in der Kopie im C64)
         sta messbin+3
         lda #0
@@ -611,7 +611,7 @@ st8
         lda #72
         sta hs
 ms1     jsr prt
-        .byt "MESSUNG AUF HALBSPUR ", 0
+        .byt "MEASURING ON HALF TRACK ", 0
         lda hs
         jsr pnum8
         jsr prt
@@ -656,7 +656,7 @@ ms2     lda #<$0601             ; erg, minb, maxb, flag
         inc hs
         jmp ms1
 ms2f    jsr prt
-        .byt 18, "KEINE SYNC - DISKETTE FEHLT ODER DEFEKT", 146, 13, 0
+        .byt 18, "NO SYNC - DISK MISSING OR DEFECTIVE", 146, 13, 0
         jmp parken
 ms3     lda #<$0610
         sta dad
@@ -691,7 +691,7 @@ ms5     lda d0,x
         dex
         bpl ms5
         jsr prt
-        .byt "UMLAUF ", 0
+        .byt "REVOLUTION ", 0
         jsr cpta
         jsr pdec
         jsr prt
@@ -699,7 +699,7 @@ ms5     lda d0,x
         jsr cptb
         jsr pdec
         jsr prt
-        .byt " US", 13, "DREHZAHL ", 0
+        .byt " US", 13, "SPEED ", 0
         jsr cptb
         jsr rpm100
         jsr prpm
@@ -709,11 +709,11 @@ ms5     lda d0,x
         jsr rpm100
         jsr prpm
         jsr prt
-        .byt " U/MIN", 13, 0
+        .byt " RPM", 13, 0
         jsr gaps
         bcc ms6
         jsr prt
-        .byt 18, "FORMATIEREN NICHT MOEGLICH", 146, 13, "(DREHZAHL ZU HOCH ODER UNRUHIG)", 13, 0
+        .byt 18, "FORMATTING NOT POSSIBLE", 146, 13, "(SPEED TOO HIGH OR UNSTABLE)", 13, 0
         jmp parken
 ms6     ldx #3
 ms7     stx zz
@@ -727,12 +727,12 @@ ms7     stx zz
         lda gap,x
         jsr pnum8
         jsr prt
-        .byt "  VOR ", 0
+        .byt "  PRE ", 0
         ldx zz
         lda vor,x
         jsr pnum8
         jsr prt
-        .byt "  NACH ", 0
+        .byt "  POST ", 0
         ldx zz
         lda rest,x
         jsr pnum8
@@ -787,7 +787,7 @@ fo1     jsr zeit
         lda #4
         jsr mrbuf
         jsr prt
-        .byt "NAHTKORREKTUREN ", 0
+        .byt "SEAM CORRECTIONS ", 0
         lda buf
         jsr pnum8
         lda #13
@@ -795,7 +795,7 @@ fo1     jsr zeit
         lda vfy
         beq fo1b
         jsr prt
-        .byt "VERIFY OK, WIEDERHOLUNGEN ", 0
+        .byt "VERIFY OK, RETRIES ", 0
         lda buf+3
         jsr pnum8
         lda #13
@@ -803,11 +803,11 @@ fo1     jsr zeit
 fo1b    lda buf+1
         beq fo2
         jsr prt
-        .byt 18, "SPUREN MIT FEHLER ", 0
+        .byt 18, "TRACKS WITH ERRORS ", 0
         lda buf+1
         jsr pnum8
         jsr prt
-        .byt " (SPUR ", 0
+        .byt " (TRACK ", 0
         lda buf+2
         jsr pnum8
         jsr prt
@@ -827,7 +827,7 @@ kz6     clc
 
 ; ---------- BAM und Directory
         jsr prt
-        .byt "BAM UND DIRECTORY ...", 13, 0
+        .byt "BAM AND DIRECTORY ...", 13, 0
         jsr dcmd
         .byt "I0", 0
         lda #"A"                ; DOS-Kennung im BAM-Puffer und in $0101
@@ -885,7 +885,7 @@ ba1     sta bam,x
 bafehl  lda #2
         jsr CLOSE
         jsr prt
-        .byt 18, "BAM/DIRECTORY FEHLGESCHLAGEN", 146, 13, 0
+        .byt 18, "BAM/DIRECTORY FAILED", 146, 13, 0
         jsr pstat
         jmp schluss
 ba2     jsr zeit
@@ -896,7 +896,7 @@ ba2     jsr zeit
         sbc t0+1
         sta d0+1
         jsr prt
-        .byt "GESAMT ", 0
+        .byt "TOTAL ", 0
         jsr pzeit
         jsr prt
         .byt " S", 13, 13, 0
@@ -904,17 +904,17 @@ ba2     jsr zeit
         lda f0135
         beq de1
         jsr prt
-        .byt 18, "DISKETTE UNBRAUCHBAR", 146, 13, "(FEHLER AUF SPUR 1-35)", 13, 0
+        .byt 18, "DISK UNUSABLE", 146, 13, "(ERRORS ON TRACKS 1-35)", 13, 0
         jmp schluss
 de1     jsr prt
-        .byt 18, "DISKETTE BRAUCHBAR", 146, 13, "(SPUR 1-35 FEHLERFREI)", 13, 0
+        .byt 18, "DISK USABLE", 146, 13, "(TRACKS 1-35 WITHOUT ERRORS)", 13, 0
         lda f3640
         bne de2
         jsr prt
-        .byt "SPUR 36-40 EBENFALLS FEHLERFREI -", 13, "AUCH FUER 40 SPUREN GEEIGNET.", 13, 0
+        .byt "TRACKS 36-40 WITHOUT ERRORS TOO -", 13, "ALSO FIT FOR 40 TRACKS.", 13, 0
         jmp schluss
 de2     jsr prt
-        .byt "SPUR 36-40 NICHT FEHLERFREI", 13, "(FUER 35 SPUREN OHNE BELANG).", 13, 0
+        .byt "TRACKS 36-40 WITH ERRORS", 13, "(DOES NOT MATTER FOR 35 TRACKS).", 13, 0
         jmp schluss
 #endif
 
@@ -924,7 +924,7 @@ de2     jsr prt
 #endif
 #ifndef TEST
         jsr prt
-        .byt "ALLE SEKTOREN PRUEFEN (J/N)?", 13, 0
+        .byt "CHECK ALL SECTORS (Y/N)?", 13, 0
         jsr janein
         bcs pr0
         jmp ende
@@ -935,7 +935,7 @@ pr0
 
 ; ---------- Fehlerwege
 lwfehl  jsr prt
-        .byt 18, "LAUFWERK ANTWORTET NICHT", 146, 13, 0
+        .byt 18, "DRIVE NOT RESPONDING", 146, 13, 0
         jmp schluss
 parken  lda #0                  ; Formatmodul nur zum Zurueckfahren
         sta pbuf
@@ -943,7 +943,7 @@ parken  lda #0                  ; Formatmodul nur zum Zurueckfahren
         jmp schluss
 
 ende    jsr prt
-        .byt "BITTE BILDSCHIRM FOTOGRAFIEREN.", 13, 0
+        .byt "PLEASE TAKE A PHOTO OF THE SCREEN.", 13, 0
 #ifdef KOPIE
 schluss ldx ksp                 ; zurueck zum Kopierprogramm, Carry = Abbruch/Fehler
         txs
@@ -958,7 +958,7 @@ schluss jsr dclose
         rts
 #else
         jsr prt
-        .byt 13, "NOCHMAL (J/N)?", 13, 0
+        .byt 13, "AGAIN (Y/N)?", 13, 0
         jsr janein
         bcc sc1
 #ifdef WERKZEUG
@@ -966,7 +966,7 @@ schluss jsr dclose
 #ifdef DEEPCLEAN
         .byt 147, "RFDC DEEPCLEAN", 13, 13, "NAME ", 0
 #else
-        .byt 147, "RFDC SCHNELLFORMAT", 13, 13, "NAME ", 0
+        .byt 147, "RFDC QUICK FORMAT", 13, 13, "NAME ", 0
 #endif
         ldx #0
 sc2     cpx nlen
@@ -986,10 +986,10 @@ sc3     jsr prt
         lda vfy
         beq sc4
         jsr prt
-        .byt "JA", 13, 13, 0
+        .byt "YES", 13, 13, 0
         jmp runde
 sc4     jsr prt
-        .byt "NEIN", 13, 13, 0
+        .byt "NO", 13, 13, 0
         jmp runde
 #else
         jmp start
@@ -1003,7 +1003,7 @@ sc1     rts
 
 ; --- Formatmodul laden und starten (pbuf = hoch, pbuf+1 = tief), Carry = Laufwerk haengt
 fstart  jsr prt
-        .byt "LADE FORMATMODUL ...", 13, 0
+        .byt "LOADING FORMAT MODULE ...", 13, 0
         lda #<fmtbin
         sta src
         lda #>fmtbin
@@ -1050,11 +1050,11 @@ fs1     lda gap,x
         lda pbuf
         beq fs2
         jsr prt
-        .byt "FORMATIERE ", 0
+        .byt "FORMATTING ", 0
         lda pbuf
         jsr pnum8
         jsr prt
-        .byt " BIS ", 0
+        .byt " TO ", 0
         lda pbuf+1
         jsr pnum8
         jsr prt
@@ -1072,7 +1072,7 @@ fs2     jsr zeit
 
 ; --- alle Sektoren mit U1 lesen
 pruefe  jsr prt
-        .byt "PRUEFE ALLE SEKTOREN ...", 13, 0
+        .byt "CHECKING ALL SECTORS ...", 13, 0
         jsr zeit
         sta t1
         stx t1+1
@@ -1114,15 +1114,15 @@ pu3     lda u1txt,x
         beq pu4
         inc nfe
         jsr prt
-        .byt 13, 18, "FEHLER ", 0
+        .byt 13, 18, "ERROR ", 0
         lda dst
         jsr pnum8
         jsr prt
-        .byt " SPUR ", 0
+        .byt " TRACK ", 0
         lda tr
         jsr pnum8
         jsr prt
-        .byt " SEKTOR ", 0
+        .byt " SECTOR ", 0
         lda se
         jsr pnum8
         jsr prt
@@ -1148,18 +1148,18 @@ pu6     lda #2
         sbc t1+1
         sta d0+1
         jsr prt
-        .byt 13, "GEPRUEFT IN ", 0
+        .byt 13, "CHECKED IN ", 0
         jsr pzeit
         jsr prt
         .byt " S, ", 0
         lda nfe
         jsr pnum8
         jsr prt
-        .byt " FEHLER", 13, 0
+        .byt " ERRORS", 13, 0
         lda nfe
         bne pu5
         jsr prt
-        .byt 18, "FORMAT IN ORDNUNG", 146, 13, 0
+        .byt 18, "FORMAT OK", 146, 13, 0
 pu5     rts
 
 u1txt   .byt "U1:2 0 "
@@ -1427,7 +1427,7 @@ ps2     lda #13
 janein  lda #0                  ; Tastaturpuffer leeren - nur Eingaben nach der Frage
         sta $c6
 jn0     jsr GETIN
-        cmp #"J"
+        cmp #"Y"
         beq jn1
         cmp #"N"
         bne jn0

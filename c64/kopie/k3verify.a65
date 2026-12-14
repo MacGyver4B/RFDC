@@ -297,7 +297,7 @@ pd1     inx
 vlen    .byt 109, 108, 108
 msgv    .byt 13, "VERIFY", 13, 0
 msgok   .byt 13, "VERIFY OK", 13, 0
-msgerr  .byt 13, "VERIFY FEHLER IN DEN SPUREN OBEN", 13, 0
-msgr    .byt 13, "NOCHMAL LESEN - ", 0
+msgerr  .byt 13, "VERIFY ERRORS ON THE TRACKS ABOVE", 13, 0
+msgr    .byt 13, "READING AGAIN - ", 0
 vretry  .byt 0
 vfl     .dsb 36, 0

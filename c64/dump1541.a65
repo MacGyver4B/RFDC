@@ -310,13 +310,13 @@ pd1     inx
 pd2     pla
         jmp CHROUT
 
-msg1    .byt 147, "1541-ZUSTAND SICHERN (GERAET 8)", 13
-        .byt "SPEICHERN AUF GERAET ", 0
-msg2    .byt 13, 13, "NUMMER 0-9 FUER 1541DUMPN ? ", 0
-msgok   .byt 13, "GESPEICHERT.", 13, 0
-msgr    .byt 13, "1541 ANTWORTET NICHT BEI $", 0
-msgf    .byt 13, "1541 (GERAET 8) MELDET SICH NICHT AM BUS", 13, 0
-msgs    .byt 13, "SPEICHERN FEHLGESCHLAGEN, FEHLER ", 0
+msg1    .byt 147, "SAVE THE 1541 STATE (DEVICE 8)", 13
+        .byt "SAVING TO DEVICE ", 0
+msg2    .byt 13, 13, "NUMBER 0-9 FOR 1541DUMPN ? ", 0
+msgok   .byt 13, "SAVED.", 13, 0
+msgr    .byt 13, "1541 NOT RESPONDING AT $", 0
+msgf    .byt 13, "1541 (DEVICE 8) NOT PRESENT ON THE BUS", 13, 0
+msgs    .byt 13, "SAVE FAILED, ERROR ", 0
 mrcmd   .byt "M-R"
 fname   .byt "1541DUMP0"
 ldev    .byt 0
