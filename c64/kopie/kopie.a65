@@ -42,6 +42,7 @@ KREU    = $820F                 ; A = "G" / "A" - Wandlung im KFF2 (C = 1 ohne K
 KSAVE   = $8212                 ; G64 auf SD speichern (/RFDC/)
 KLOAD   = $8215                 ; Taste I - Abbild von SD laden (C = 1 abgebrochen)
 KKFF    = $8218                 ; -> A = KFF2-Geraet (0 = keins)
+KFDEV   = $821B                 ; A = Geraet der 1541
 
 main    lda #0
         sta $f6
@@ -64,6 +65,7 @@ kc1     lda (bp),y
         inc np+1
         dex
         bne kc1
+        jsr jobrd               ; Schreibauftrag aus dem KFF2-Menue? (wird sofort geloescht)
         lda #$93
         jsr CHROUT
         ldx #0
@@ -86,7 +88,22 @@ kc5     lda msgx,x
 kc6     jsr GETIN
         beq kc6
         jmp fdone
-kc4     jsr bereit              ; 1541 am Bus bereit? (sonst meldet chk15 spaeter)
+kc4     lda autom               ; Auftrag - Laufwerk aus dem Auftrag (8 oder 9)
+        beq kc4a
+        jsr KKFF
+        cmp jdrv
+        bne kc4b
+        jsr prt0
+        .byt 13, 18, "DRIVE ", 0
+        lda jdrv
+        jsr pzahl
+        jsr prt0
+        .byt " IS THE KFF2", 146, 13, 0
+        jmp kc6
+kc4b    lda jdrv
+        sta fdv
+        jsr KFDEV
+kc4a    jsr bereit              ; 1541 am Bus bereit? (sonst meldet chk15 spaeter)
         lda #15
         ldx fdv
         ldy #15
@@ -100,7 +117,10 @@ kc4     jsr bereit              ; 1541 am Bus bereit? (sonst meldet chk15 spaete
         lda #$30
         jsr CHROUT
         jsr CLRCHN
-
+        lda autom
+        beq pq0x
+        jmp auto                ; Schreibauftrag - eigene Abfrage
+pq0x
         ldx #0
 pq      lda msgq,x
         beq pqe
@@ -282,7 +302,16 @@ fw1     lda msgw,x
         jsr CHROUT
         inx
         bne fw1
-fw3     ldx #0
+fw3     lda autom               ; Auftrag - Taste, zurueck ins KFF2-Menue
+        beq fw3a
+        jsr prt0
+        .byt 13, "PRESS A KEY TO RETURN TO THE KFF2 MENU", 13, 0
+        lda #0
+        sta $c6
+fwa     jsr GETIN
+        beq fwa
+        jmp fdone
+fw3a    ldx #0
 fw4     lda msgn,x
         beq fw6
         jsr CHROUT
@@ -455,7 +484,11 @@ cktry   .byt 0
 ckpc    .byt 0, 0
 vflag   .byt 0
 
-fdone   sei                     ; Ende - Reset wie SYS 64738 (RFDC nutzt Zero Page von BASIC/Kernal)
+fdone   lda autom               ; Auftrag - zurueck ins KFF2-Menue (R-M)
+        beq fdn1
+        lda #"M"
+        jsr KREU
+fdn1    sei                     ; Ende - Reset wie SYS 64738 (RFDC nutzt Zero Page von BASIC/Kernal)
         jmp ($fffc)
 
 ; Bildschirm an, lesbare Farben (Rahmen hellblau, Hintergrund blau) - vor jedem Warten auf den Benutzer

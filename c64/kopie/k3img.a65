@@ -72,3 +72,137 @@ ibuf    .byt "RFDC", 1, 0, 0
         .dsb 36, 0
 gid1    .byt 0
 gid2    .byt 0
+
+; =====================================================================================
+; Schreibauftrag aus dem KFF2-Menue (Shift+RETURN auf .D64/.G64, "Write to disk")
+; Die Firmware hat das Abbild geladen, in die Aufnahme gewandelt (R-A) und bei $5FF40
+; den Auftrag abgelegt - "AUTO", Laufwerk, Namenslaenge, Name. RFDC fragt nur nach der
+; Zieldiskette (F schnell, V mit Verify, A Abbruch), schreibt, zeigt das Ergebnis und
+; geht mit R-M zurueck ins KFF2-Menue.
+
+jobrd   lda #$91                ; Auftrag holen
+        jsr jdma
+        ldx #3
+jr1     lda jbuf,x
+        cmp jmagic,x
+        bne jr9
+        dex
+        bpl jr1
+        lda jbuf+4
+        sta jdrv
+        lda #1
+        sta autom
+        lda #0                  ; sofort loeschen - ein spaeterer Start fragt wieder normal
+        sta jbuf
+        sta jbuf+1
+        sta jbuf+2
+        sta jbuf+3
+        lda #$90
+        jmp jdma
+jr9     lda #0
+        sta autom
+        rts
+jdma    pha
+        lda #<jbuf
+        sta REU+2
+        lda #>jbuf
+        sta REU+3
+        lda #$40
+        sta REU+4
+        lda #$ff
+        sta REU+5
+        lda #$05
+        sta REU+6
+        lda #48
+        sta REU+7
+        lda #0
+        sta REU+8
+        sta REU+10
+        pla
+        sta REU+1
+        rts
+
+auto    jsr lesbar
+        jsr prt0
+        .byt 13, "WRITE IMAGE ", 0
+        ldx #0
+au1     cpx jbuf+5
+        beq au2
+        lda jbuf+6,x
+        jsr CHROUT
+        inx
+        bne au1
+au2     jsr prt0
+        .byt 13, "TO THE DISK IN DRIVE ", 0
+        lda jdrv
+        jsr pzahl
+        jsr prt0
+        .byt 13, 13, "INSERT THE TARGET DISK", 13
+        .byt "F = WRITE (FAST, NO VERIFY)", 13
+        .byt "V = WRITE AND VERIFY", 13
+        .byt "A = ABORT", 13, 0
+        lda #0
+        sta $c6
+au3     jsr GETIN
+        beq au3
+        and #$7f
+        cmp #$03                ; RUN/STOP wie A
+        beq au9
+        cmp #"A"
+        beq au9
+        ldx #0
+        cmp #"F"
+        beq au4
+        inx
+        cmp #"V"
+        bne au3
+au4     stx vflag
+        lda #0
+        sta bflag
+        sta eflag
+        lda #1
+        sta imgflag
+        lda #$80                ; Ziel ist eingelegt - KZIEL fragt beim ersten Mal nicht
+        sta autoz
+        cli
+        jmp pskip
+au9     jmp fdone
+
+; --- Text hinter dem jsr ausgeben (0-Ende)
+prt0    pla
+        sta $fb
+        pla
+        sta $fc
+jp1     inc $fb
+        bne jp2
+        inc $fc
+jp2     ldy #0
+        lda ($fb),y
+        beq jp3
+        jsr CHROUT
+        jmp jp1
+jp3     lda $fc
+        pha
+        lda $fb
+        pha
+        rts
+; --- Zahl 0-99 in A ausgeben
+pzahl   ldx #"0"-1
+pz1     inx
+        sec
+        sbc #10
+        bcs pz1
+        adc #10+"0"
+        pha
+        txa
+        cmp #"0"
+        beq pz2
+        jsr CHROUT
+pz2     pla
+        jmp CHROUT
+
+jmagic  .byt "AUTO"
+jbuf    .dsb 48, 0
+jdrv    .byt 8
+autom   .byt 0
+autoz   .byt 0

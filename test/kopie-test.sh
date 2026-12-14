@@ -82,6 +82,18 @@ case $F in
         if [ -n "${REUBIN:-}" ]; then cp "$REUBIN" reu.bin
         elif [ ! -f reu.bin ]; then echo "abbild: erst einen anderen Fall mit demselben WORK laufen lassen (oder REUBIN)"; exit 1; fi ;;
 esac
+# NURDATEN=1 - nur Quelle/Ziel anlegen (fuer test/kff2-schreiben.sh), kein Lauf
+if [ "${NURDATEN:-0}" = 1 ]; then
+    python3 -I - > cmds2 <<'PY'
+spt = lambda t: 21 if t <= 17 else 19 if t <= 24 else 18 if t <= 30 else 17
+print("attach ziel.g64 8"); print("attach ziel.d64 9")
+for t in range(1, 36):
+    for s in range(spt(t)):
+        print("bcopy %d %d %d %d 8 9" % (t, s, t, s))
+print("quit")
+PY
+    exit 0
+fi
 # P64=1 - Quelle und Ziel als P64 (Flusswechsel; mit -drive8rpm wie echte Drehzahl)
 ZI=ziel.g64; QU=quelle.g64
 if [ "${P64:-0}" = 1 ]; then

@@ -37,6 +37,7 @@
         jmp ksave               ; $8212 G64 der REU auf SD speichern (/RFDC/, Name eingeben)
         jmp kload               ; $8215 Taste I - Abbild von SD laden (C = 1 abgebrochen)
         jmp kkff                ; $8218 A = KFF2-Geraet (0 = keins)
+        jmp kfdev               ; $821B A = Geraet der 1541 (Schreibauftrag aus dem KFF2-Menue)
 
 kgeraete jsr gstart
         jsr geraete
@@ -50,6 +51,8 @@ kgetid  lda id1
         ldx id2
         rts
 kkff    lda kdev
+        rts
+kfdev   sta fdev
         rts
 ; --- Befehl R-G / R-A an das KFF2
 kreu    sta kcb+2
@@ -406,6 +409,12 @@ kziel   sta kforce
         tsx
         stx ksp
         cli
+        bit kforce              ; Bit 7 - Ziel ist schon eingelegt (Auftrag aus dem KFF2-Menue)
+        bpl kz1
+        lda kforce
+        and #$7f
+        sta kforce
+        jmp st6
 kz1     jsr prt
         .byt 13, "ZIELDISKETTE EINLEGEN - TASTE", 13, "(RUN/STOP = ABBRUCH)", 13, 0
         lda #0                  ; Tastaturpuffer leeren - nur Tasten nach der Meldung zaehlen

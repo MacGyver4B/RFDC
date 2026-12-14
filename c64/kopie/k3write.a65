@@ -33,6 +33,9 @@ wphase  jsr lesbar              ; Bildschirm an, lesbare Farben, Meldung
         lda #0
         sta wabort
         lda eflag               ; v9 - Taste, Schreibschutz, ggf. Schnellformat (Quell-ID)
+        ora autoz               ; Auftrag - Ziel schon eingelegt ($80, nur beim ersten Mal)
+        ldx #0
+        stx autoz
         jsr KZIEL
         bcc wm0
         lda #1
