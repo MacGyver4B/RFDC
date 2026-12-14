@@ -1,3 +1,11 @@
+# RFDC – umgezogen
+
+**RFDC liegt seit dem 14.12.2026 im Repo MacGyver4B/KungFuFlash2, Ordner
+`rfdc/`** (Branch `launcher-enhancement`, Tests mit KFF2-HLE im Branch `hle`).
+Die Historie wurde übernommen. Dieses Repo wird nicht mehr gepflegt.
+
+---
+
 # RFDC – REU Fast Disk Copy (v9)
 
 Schneller 1541-Kopierer mit einem Laufwerk, ohne Parallelkabel, mit REU
