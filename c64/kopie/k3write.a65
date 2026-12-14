@@ -47,7 +47,11 @@ wm0     lda eflag               ; Schreibteil immer "exakt" - Spur 1 mit anderer
         lda #1                  ; mit fremden Headern faende das Laufwerk keinen Sektor)
         sta eflag
         jsr lesbar
+        jsr prt0                ; eine Zeile - "WRITE IMAGE", nach dem Schreiben "OK"
+        .byt 13, "WRITE IMAGE ", 0
         jsr wm2
+        jsr prt0
+        .byt "OK", 13, 0
         lda eflsav
         sta eflag
         rts

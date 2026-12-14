@@ -765,7 +765,7 @@ cpyop   cpy #0
         bne wb
         rts
 
-msgt    .byt "RFDC V9 - REU FAST DISK COPY", 13, 13, 0
+msgt    .byt "RFDC - REU FAST DISK COPY", 13, 13, 0
 msgx    .byt 13, "PRESS A KEY TO EXIT", 13, 0
 fdv     .byt 8
 wabort  .byt 0

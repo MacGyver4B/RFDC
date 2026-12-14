@@ -448,7 +448,7 @@ start   jsr gstart          ; Ladegeraet merken (vor jedem SETLFS)
 #ifdef WERKZEUG
         .byt 147, 5, "RFDC QUICK FORMAT", 13, 13, 0
 #else
-        .byt 147, 5, "RFDC V9 - TEST 3 - QUICK FORMAT", 13, 13, 0
+        .byt 147, 5, "RFDC - TEST 3 - QUICK FORMAT", 13, 13, 0
 #endif
 #endif
         ldx #0                  ; Vorgaben
