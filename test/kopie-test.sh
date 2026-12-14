@@ -12,7 +12,8 @@
 #   gleich   formatiert mit der Quell-ID "Q9" (andere Daten) - Header bleiben
 #   Mit KFF2=<KungFuFlash2, Branch hle> laeuft RFDC mit KFF2-HLE (Start ueber den Launcher,
 #   R-G/R-A/R-N in der Firmware). Nur dann zusaetzlich -
-#   speichern  wie gleich, danach S und RETURN - /RFDC/RFDC_QUELLE.D64 auf der SD-Karte
+#   speichern  wie gleich, danach S, ".D64" hinter den vorbelegten Namen, RETURN -
+#              /RFDC/RFDC_QUELLE.D64 auf der SD-Karte (Endung wird weggelassen)
 #   laden      leere REU, Taste I, erst XX.G64 (gibt es nicht - Meldung, neue Eingabe),
 #              dann TEST.G64 (liegt in /RFDC/) - Ziel wie andere
 #   Achtung - mit KFF2 linkt vice-link.sh x64sc im VICEBUILD neu. Nicht parallel zu
@@ -132,7 +133,7 @@ PY
     case $F in
     speichern) cat >> mon.txt <<MON
 trace exec \$$EI1
-command 4 "disable 4; keybuf \\\\x0d"
+command 4 "disable 4; m 0400 07e7; keybuf .d64\\\\x0d"
 trace exec \$$FW2
 ignore 5 1
 command 5 "disable 5; screenshot \"$W/ende.png\" 2; quit"

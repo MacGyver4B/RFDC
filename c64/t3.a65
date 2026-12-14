@@ -162,10 +162,32 @@ kv1     lda dsts+3,x
 kvn     ldx #0
 kv2     stx elen
         jsr prt
-        .byt 13, "SPEICHERN (RETURN OHNE NAME = NEIN)", 13, "/RFDC/", 0
-        lda #16
+        .byt 13, "SPEICHERN (RETURN OHNE NAME = NEIN)", 13
+        .byt "NAME OHNE ENDUNG (D64/G64 WAEHLT RFDC)", 13, "/RFDC/", 0
+        lda #20
         jsr eingabv
-        lda elen
+        ldx elen                ; eingetippte Endung .D64 / .G64 weglassen
+        cpx #5
+        bcc kvx
+        lda ebuf-4,x
+        cmp #"."
+        bne kvx
+        lda ebuf-2,x
+        cmp #"6"
+        bne kvx
+        lda ebuf-1,x
+        cmp #"4"
+        bne kvx
+        lda ebuf-3,x
+        cmp #"D"
+        beq kvx1
+        cmp #"G"
+        bne kvx
+kvx1    txa
+        sec
+        sbc #4
+        sta elen
+kvx     lda elen
         bne kv3
         rts
 kv3     lda #"D"                ; erst D64
