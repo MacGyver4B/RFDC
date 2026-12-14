@@ -34,6 +34,9 @@
         jmp kgetid              ; $820C -> A = ID1, X = ID2 (Quell-ID fuer den Infoblock)
         jmp kreu                ; $820F A = "G" (Aufnahme -> G64) / "A" (G64 -> Aufnahme)
                                 ;       an das KFF2, C = 1 ohne KFF2 oder bei Fehler
+        jmp ksave               ; $8212 G64 der REU auf SD speichern (/RFDC/, Name eingeben)
+        jmp kload               ; $8215 Taste I - Abbild von SD laden (C = 1 abgebrochen)
+        jmp kkff                ; $8218 A = KFF2-Geraet (0 = keins)
 
 kgeraete jsr gstart
         jsr geraete
@@ -46,10 +49,29 @@ ksetid  sta id1
 kgetid  lda id1
         ldx id2
         rts
-; Befehl R-G / R-A an das KFF2 (eigene Datei 14 - Kanal 15 der 1541 bleibt offen)
-kreu    sta krcmd+2
-        lda kdev
-        beq kre9
+kkff    lda kdev
+        rts
+; --- Befehl R-G / R-A an das KFF2
+kreu    sta kcb+2
+        lda #"R"
+        sta kcb
+        lda #"-"
+        sta kcb+1
+        lda #3
+        sta kcl
+        jsr kcmd
+        bcs kre9
+        lda dst
+        bne kre9
+        clc
+        rts
+kre9    sec
+        rts
+
+; --- Befehl kcb (kcl Bytes) an das KFF2 (eigene Datei 14 - Kanal 15 der 1541 bleibt
+;     offen), Meldung -> dsts, Nummer -> dst. C = 1 ohne KFF2 oder wenn es nicht antwortet
+kcmd    lda kdev
+        beq kc9
         lda #14
         ldx kdev
         ldy #15
@@ -57,47 +79,237 @@ kreu    sta krcmd+2
         lda #0
         jsr SETNAM
         jsr OPEN
-        bcs kre8
+        bcs kc8
         ldx #14
         jsr CHKOUT
-        bcs kre8
+        bcs kc8
         ldy #0
-kre1    lda krcmd,y
+kc1     cpy kcl
+        beq kc2
+        lda kcb,y
         jsr CHROUT
         iny
-        cpy #3
-        bne kre1
-        jsr CLRCHN
+        bne kc1
+kc2     jsr CLRCHN
         ldx #14
         jsr CHKIN
-        jsr CHRIN               ; zwei Ziffern - "00" = gut
-        sta krst
-        jsr CHRIN
-        sta krst+1
-kre2    jsr CHRIN               ; Rest der Meldung bis CR
+        ldy #0
+kc3     jsr CHRIN               ; Meldung bis CR
         cmp #13
-        beq kre3
-        lda $90
-        beq kre2
-kre3
+        beq kc4
+        cpy #40
+        bcs kc3a
+        sta dsts,y
+        iny
+kc3a    lda $90
+        beq kc3
+kc4     lda #0
+        sta dsts,y
         jsr CLRCHN
         lda #14
         jsr CLOSE
-        lda krst
-        cmp #"0"
-        bne kre9
-        lda krst+1
-        cmp #"0"
-        bne kre9
+        lda dsts                ; zwei Ziffern -> dst
+        and #$0f
+        asl
+        sta dst
+        asl
+        asl
+        clc
+        adc dst
+        sta dst
+        lda dsts+1
+        and #$0f
+        clc
+        adc dst
+        sta dst
         clc
         rts
-kre8    jsr CLRCHN
+kc8     jsr CLRCHN
         lda #14
         jsr CLOSE
-kre9    sec
+kc9     sec
         rts
-krcmd   .byt "R-G"
-krst    .byt 0, 0
+; --- an kcb anhaengen - A Zeichen / Text bei (pp)
+kput    stx kxt
+        ldx kcl
+        sta kcb,x
+        inc kcl
+        ldx kxt
+        rts
+
+; --- G64 der REU auf SD speichern - Vorgabe Diskettenname (R-N), Ordner /RFDC/, als D64
+;     wenn verlustfrei, sonst G64 (Status 75); vorhanden (63) -> -2 .. -9 anhaengen
+ksave   ldx #3                  ; Vorgabe aus R-N ("00,NAME")
+        stx kcl
+kv0     lda krn-1,x
+        sta kcb-1,x
+        dex
+        bne kv0
+        lda #0
+        sta elen
+        jsr kcmd
+        bcs kvn
+        lda dst
+        bne kvn
+        ldx #0
+kv1     lda dsts+3,x
+        beq kv2
+        sta ebuf,x
+        inx
+        cpx #16
+        bne kv1
+        beq kv2
+kvn     ldx #0
+kv2     stx elen
+        jsr prt
+        .byt 13, "SPEICHERN (RETURN OHNE NAME = NEIN)", 13, "/RFDC/", 0
+        lda #16
+        jsr eingabv
+        lda elen
+        bne kv3
+        rts
+kv3     lda #"D"                ; erst D64
+        sta kext
+        lda #"0"
+        sta knr
+kv4     ldx #0                  ; R-S - /RFDC/<name>[-n].<ext>
+        stx kcl
+kv5     lda krs,x
+        beq kv6
+        jsr kput
+        inx
+        bne kv5
+kv6     ldx #0
+kv7     cpx elen
+        beq kv8
+        lda ebuf,x
+        jsr kput
+        inx
+        bne kv7
+kv8     lda knr
+        cmp #"0"
+        beq kv9
+        lda #"-"
+        jsr kput
+        lda knr
+        jsr kput
+kv9     lda #"."
+        jsr kput
+        lda kext
+        jsr kput
+        lda #"6"
+        jsr kput
+        lda #"4"
+        jsr kput
+        jsr kcmd
+        bcs kvf
+        lda dst
+        beq kvok
+        cmp #75                 ; nicht verlustfrei -> G64
+        bne kv10
+        lda kext
+        cmp #"G"
+        beq kvf
+        lda #"G"
+        sta kext
+        jmp kv4
+kv10    cmp #63                 ; vorhanden -> naechste Nummer
+        bne kvf
+        lda knr
+        cmp #"0"
+        bne kv11
+        lda #"1"
+        sta knr
+kv11    inc knr
+        lda knr
+        cmp #"9"+1
+        bne kv4
+kvf     jsr prt
+        .byt 18, "NICHT GESPEICHERT", 146, " ", 0
+        jsr kvdsts
+        jmp kvra
+kvok    jsr prt
+        .byt "GESPEICHERT ALS ", 0
+        ldx #4                  ; Name aus dem Befehl (hinter "R-S:")
+kvo1    cpx kcl
+        beq kvo2
+        lda kcb,x
+        jsr CHROUT
+        inx
+        bne kvo1
+kvo2    lda #13
+        jsr CHROUT
+kvra    lda #"A"                ; die D64-Pruefung nutzt die obere REU-Haelfte -
+        jmp kreu                ; Aufnahme aus dem G64 neu bauen
+kvdsts  ldx #0                  ; Meldung des KFF2
+kvd1    lda dsts,x
+        beq kvd2
+        jsr CHROUT
+        inx
+        bne kvd1
+kvd2    lda #13
+        jmp CHROUT
+
+; --- Taste I - Abbild von SD laden (Vorgabe /RFDC/). RETURN mit Ordner oder leer = was
+;     in der REU steht. C = 1 - Laden fehlgeschlagen
+kload   lda kdev
+        bne kl0
+        clc
+        rts
+kl0     ldx #6
+        stx elen
+kl1     lda krs+3,x             ; "/RFDC/"
+        sta ebuf-1,x
+        dex
+        bne kl1
+        jsr prt
+        .byt 13, "ABBILD (RETURN BEI ORDNER = REU-INHALT)", 13, 0
+        lda #38
+        jsr eingabv
+        ldx elen
+        beq kl9
+        lda ebuf-1,x
+        cmp #"/"
+        beq kl9
+        lda #"R"
+        sta kcb
+        lda #"-"
+        sta kcb+1
+        lda #"L"
+        sta kcb+2
+        lda #":"
+        sta kcb+3
+        ldx #0
+kl2     lda ebuf,x
+        sta kcb+4,x
+        inx
+        cpx elen
+        bne kl2
+        txa
+        clc
+        adc #4
+        sta kcl
+        jsr prt
+        .byt "LADE ...", 13, 0
+        jsr kcmd
+        bcs kl8
+        lda dst
+        beq kl9
+kl8     jsr prt
+        .byt 18, "NICHT GELADEN", 146, " ", 0
+        jsr kvdsts
+        sec
+        rts
+kl9     clc
+        rts
+
+krn     .byt "R-N"
+krs     .byt "R-S:/RFDC/", 0
+kext    .byt "D"
+knr     .byt "0"
+kcl     .byt 0
+kxt     .byt 0
+kcb     .dsb 64, 0
 ksid    jsr dcmd
         .byt "I0", 0
         jsr rdid
@@ -1142,6 +1354,17 @@ jn1     sec
 eingabe sta emax
         lda #0
         sta elen
+        beq ei0
+; --- wie eingabe, aber ebuf/elen ist vorbelegt (wird ausgegeben und kann geaendert werden)
+eingabv sta emax
+        ldx #0
+ev1     cpx elen
+        beq ei0
+        lda ebuf,x
+        jsr CHROUT
+        inx
+        bne ev1
+ei0     lda #0
         sta $cc                 ; Cursor blinkt
         sta $c6                 ; Tastaturpuffer leeren
 ei1     jsr GETIN
@@ -1226,7 +1449,7 @@ id2     .byt 0
 emax    .byt 0
 elen    .byt 0
 etmp    .byt 0
-ebuf    .dsb 16,0
+ebuf    .dsb 40,0
 nmin    .word 0
 nmax    .word 0
 werte   .dsb 12,0

@@ -10,6 +10,12 @@
 #   f        wie andere, aber F (Schnellformat mit Quell-ID vor dem Schreiben)
 #   abbild   Taste I (ohne Lesen) - REU aus REUBIN oder vom vorigen Lauf in WORK, Ziel wie andere
 #   gleich   formatiert mit der Quell-ID "Q9" (andere Daten) - Header bleiben
+#   Mit KFF2=<KungFuFlash2, Branch hle> laeuft RFDC mit KFF2-HLE (Start ueber den Launcher,
+#   R-G/R-A/R-N in der Firmware). Nur dann zusaetzlich -
+#   speichern  wie gleich, danach S und RETURN - /RFDC/RFDC_QUELLE.D64 auf der SD-Karte
+#   laden      leere REU, Taste I, Eingabe TEST.G64 (liegt in /RFDC/) - Ziel wie andere
+#   Achtung - mit KFF2 linkt vice-link.sh x64sc im VICEBUILD neu. Nicht parallel zu
+#   anderen Laeufen mit demselben VICEBUILD starten (am 14.12. so passiert).
 # Quelle - D64 mit Zufallsdaten in allen 683 Sektoren (gueltige BAM, ID "Q9"), G64 mit test/d64g64.py.
 # Tasten an festen Punkten (Monitor, Testregel 3)
 #   Start (v8-Warteschleife pq9) - "v" (Verify) + Leertaste, bei Fall f zusaetzlich "f"
@@ -24,10 +30,11 @@ W=${WORK:-$(mktemp -d)}
 F=${1:?fall}; shift
 C=$B/src/c1541
 mkdir -p "$W"; cd "$W"
+rm -f ende.png ende2.png   # alte Ergebnisse (sonst meldet ein haengender Lauf "Ende erreicht")
 xa -l kopie.lab -o "$W/xa1.bin" "$O/kopie.a65" 2>/dev/null || (cd "$O" && xa -l "$W/kopie.lab" -o "$W/xa1.bin" kopie.a65 2>/dev/null)
 (cd "$O" && xa -DKOPIE=1 -l "$W/kfmt.lab" -o "$W/xa2.bin" t3.a65 2>/dev/null)
 adr() { awk -F', ' -v n="$1" '$1 == n { print substr($2, 3) }' "$2"; }
-PQ9=$(adr pq9 kopie.lab); FW2=$(adr fw2 kopie.lab); KZ2=$(adr kz2 kfmt.lab)
+PQ9=$(adr pq9 kopie.lab); FW2=$(adr fw2 kopie.lab); KZ2=$(adr kz2 kfmt.lab); EI1=$(adr ei1 kfmt.lab)
 
 python3 -I - <<'PY'
 import random
@@ -65,6 +72,9 @@ case $F in
     andere) cp fremd.g64 ziel.g64; K1='v\\x20' ;;
     f) cp fremd.g64 ziel.g64; K1='vf\\x20' ;;
     gleich) cp gleich.g64 ziel.g64; K1='v\\x20' ;;
+    speichern) cp fremd.g64 ziel.g64; K1='v\\x20' ;;     # nur mit KFF2 - danach S, RETURN
+    laden) cp fremd.g64 ziel.g64; K1='vi'                 # nur mit KFF2 - I, TEST.G64 aus /RFDC/
+        python3 -I -c "open('reu.bin','wb').write(bytes(1048576))" ;;
     abbild) cp fremd.g64 ziel.g64; K1='vi'      # G64 der Quelle steht schon in der REU, I = schreiben
         # REU mit Aufnahme und Infoblock - REUBIN, sonst reu.bin eines vorigen Laufs in WORK
         if [ -n "${REUBIN:-}" ]; then cp "$REUBIN" reu.bin
@@ -82,9 +92,19 @@ trace exec \$$PQ9
 command 1 "disable 1; keybuf $K1"
 trace exec \$$KZ2
 command 2 "disable 2; attach \"$W/$ZI\" 8; keybuf \\\\x20"
+MON
+case $F in
+speichern) cat >> mon.txt <<MON
+trace exec \$$FW2
+command 3 "disable 3; keybuf s"
+MON
+;;
+*) cat >> mon.txt <<MON
 trace exec \$$FW2
 command 3 "disable 3; screenshot \"$W/ende.png\" 2; quit"
 MON
+;;
+esac
 if [ -n "${KFF2:-}" ]; then
     # KFF2-HLE - RFDC als Utility "RFDC" im Launcher (F3, RETURN), REU = die von VICE,
     # R-G / R-A rechnet die Firmware-Bibliothek
@@ -108,17 +128,58 @@ c += b"RFDC".ljust(17, b"\0") + b"/RFDC.PRG".ljust(256, b"\0") + bytes(273 * 9)
 assert len(c) == 3774
 open("cfg.bin", "wb").write(c)
 PY
+    case $F in
+    speichern) cat >> mon.txt <<MON
+trace exec \$$EI1
+command 4 "disable 4; keybuf \\\\x0d"
+trace exec \$$FW2
+ignore 5 1
+command 5 "disable 5; screenshot \"$W/ende.png\" 2; quit"
+MON
+    ;;
+    laden) cat >> mon.txt <<MON
+trace exec \$$EI1
+command 4 "disable 4; keybuf test.g64\\\\x0d"
+trace exec \$$PQ9
+ignore 5 1
+command 5 "disable 5"
+MON
+    ;;
+    abbild) cat >> mon.txt <<MON
+trace exec \$$EI1
+command 4 "disable 4; keybuf \\\\x0d"
+trace exec \$$PQ9
+ignore 5 1
+command 5 "disable 5"
+MON
+    ;;
+    *) cat >> mon.txt <<MON
+trace exec \$$EI1
+command 4 "disable 4"
+trace exec \$$PQ9
+ignore 5 1
+command 5 "disable 5"
+MON
+    ;;
+    esac
+    # ei1 liegt im Bereich der Launcher-ROM ($8xxx) - erst scharf, wenn RFDC so weit ist
+    printf 'disable 4\n' >> mon.txt
+    case $F in
+    speichern) sed -i 's/command 3 "disable 3; keybuf s"/command 3 "disable 3; enable 4; keybuf s"/' mon.txt ;;
+    laden|abbild) sed -i 's/command 1 "disable 1; keybuf/command 1 "disable 1; enable 4; keybuf/' mon.txt ;;
+    esac
     cat >> mon.txt <<MON
 trace exec \$$ANCHOR
-command 4 "disable 4; keybuf \\\\x86"
+command 6 "disable 6; keybuf \\\\x86"
 trace exec \$$ANCHOR
-ignore 5 1
-command 5 "disable 5; keybuf \\\\x0d"
+ignore 7 1
+command 7 "disable 7; keybuf \\\\x0d"
 MON
     rm -f sd.img; truncate -s 128M sd.img
     mkfs.fat -F 32 -n KFF2 sd.img >/dev/null
     mcopy -i sd.img "$O/rfdc.prg" ::RFDC.PRG
     mcopy -i sd.img cfg.bin ::.KFF2.cfg
+    if [ "$F" = laden ]; then mmd -i sd.img ::RFDC; mcopy -i sd.img quelle.g64 ::RFDC/TEST.G64; fi
     ./x64sc-kff2 -default -directory "$S/data" -sounddev dummy -warp -seed 1 \
         -drive8wobblefrequency 0 -drive8wobbleamplitude 0 -drive8truedrive \
         -reu -reusize 1024 -reuimage "$W/reu.bin" -reuimagerw -8 $QU -cartkff2 sd.img \
@@ -180,6 +241,15 @@ if [ -f reu.g64 ]; then
 a=open('quelle.d64','rb').read(); b=open('g64.d64','rb').read()
 print('G64 in der REU - Sektoren abweichend:', sum(1 for i in range(683) if a[i*256:(i+1)*256]!=b[i*256:(i+1)*256]), 'von 683')"
 fi
+fi
+if [ "$F" = speichern ]; then
+    rm -f sd.d64; mcopy -n -i sd.img ::RFDC/RFDC_QUELLE.D64 sd.d64 2>/dev/null || true
+    mdir -i sd.img ::RFDC 2>/dev/null | grep -i "d64\|g64" || true
+    if [ -f sd.d64 ]; then
+        python3 -I -c "
+a=open('quelle.d64','rb').read(); b=open('sd.d64','rb').read()
+print('/RFDC/RFDC_QUELLE.D64 - Sektoren abweichend:', sum(1 for i in range(683) if a[i*256:(i+1)*256]!=b[i*256:(i+1)*256]), 'von 683')"
+    else echo "FEHLER: /RFDC/RFDC_QUELLE.D64 fehlt"; fi
 fi
 if [ -f ende.png ]; then
     echo "Ende erreicht (ende.png)"

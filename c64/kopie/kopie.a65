@@ -39,6 +39,9 @@ KZIEL   = $8206
 KSETID  = $8209                 ; A = ID1, X = ID2 (Abbild aus der REU)
 KGETID  = $820C                 ; -> A = ID1, X = ID2
 KREU    = $820F                 ; A = "G" / "A" - Wandlung im KFF2 (C = 1 ohne KFF2)
+KSAVE   = $8212                 ; G64 auf SD speichern (/RFDC/)
+KLOAD   = $8215                 ; Taste I - Abbild von SD laden (C = 1 abgebrochen)
+KKFF    = $8218                 ; -> A = KFF2-Geraet (0 = keins)
 
 main    lda #0
         sta $f6
@@ -145,7 +148,10 @@ pq1i    cmp #$69                ; I = Abbild aus der REU schreiben (ohne Lesen)
 pqi     lda #1
         sta imgflag
         cli
-        jmp pskip
+        jsr KLOAD               ; mit KFF2 - Abbild von SD (oder REU-Inhalt)
+        bcc pqi1
+        jmp pk9                 ; nicht geladen - zurueck zur Auswahl
+pqi1    jmp pskip
 pq2     cmp #$56
         bne pq3
         lda vflag
@@ -278,11 +284,19 @@ fw1     lda msgw,x
         bne fw1
 fw3     ldx #0
 fw4     lda msgn,x
-        beq fw2
+        beq fw6
         jsr CHROUT
         inx
         bne fw4
-        lda #0                  ; Tastaturpuffer leeren - am 13.12. startete eine Taste aus dem
+fw6     jsr KKFF                ; mit KFF2 - Abbild auf SD speichern anbieten
+        beq fw8
+        ldx #0
+fw7     lda msgs,x
+        beq fw8
+        jsr CHROUT
+        inx
+        bne fw7
+fw8     lda #0                  ; Tastaturpuffer leeren - am 13.12. startete eine Taste aus dem
         sta $c6                 ; Puffer ungewollt eine weitere Kopie
 fw2     jsr GETIN
         beq fw2
@@ -290,8 +304,14 @@ fw2     jsr GETIN
         bne fw5
         jmp fdone
 fw5     cmp #$20                ; Leertaste = weitere Kopie, andere Tasten nichts
+        beq fw9
+        cmp #"S"
         bne fw2
-        jmp pskip
+        jsr KKFF
+        beq fw2
+        jsr KSAVE               ; Name eingeben, D64 (verlustfrei) oder G64 nach /RFDC/
+        jmp fw3
+fw9     jmp pskip
 #endif
 ; --- v9 Diagnose - Kanal 15 zur 1541 als Ausgabe. Antwortet die 1541 nicht (oder ist
 ;     Kanal 15 nicht offen), meldet das Programm Fehler und Aufrufstelle und endet -
@@ -716,8 +736,9 @@ msgt    .byt "RFDC V9 - REU FAST DISK COPY", 13, 13, 0
 msgx    .byt 13, "TASTE = ENDE", 13, 0
 fdv     .byt 8
 wabort  .byt 0
-msgq    .byt 13, "QUELLDISKETTE EINLEGEN", 13, "V = VERIFY, B = NUR BELEGTE SPUREN", 13, "F = FORMATIEREN (ID DER QUELLE)", 13, "I = ABBILD AUS DER REU SCHREIBEN", 13, "RUN/STOP = ENDE, ANDERE TASTE = START", 13, 0
+msgq    .byt 13, "QUELLDISKETTE EINLEGEN", 13, "V = VERIFY, B = NUR BELEGTE SPUREN", 13, "F = FORMATIEREN (ID DER QUELLE)", 13, "I = ABBILD SCHREIBEN (SD ODER REU)", 13, "RUN/STOP = ENDE, ANDERE TASTE = START", 13, 0
 msgg    .byt 13, "KEIN ABBILD IN DER REU", 13, 0
+msgs    .byt "S = ALS ABBILD AUF SD SPEICHERN", 13, 0
 imgflag .byt 0
 msgw    .byt 13, "FERTIG. BITTE DISKETTE ENTNEHMEN!", 13, 0
 msga    .byt 13, 18, "ZIEL ABGEBROCHEN", 146, " - DATEN SIND NOCH IN", 13, "DER REU.", 13, 0
