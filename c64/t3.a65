@@ -792,10 +792,14 @@ fo1     jsr zeit
         jsr pnum8
         lda #13
         jsr CHROUT
-        lda vfy
+        lda vfy                 ; Pruefung beim Formatieren (nicht der Verify der Kopie)
         beq fo1b
+        lda buf+1               ; "FORMAT OK" nur ohne Spuren mit Fehler
+        bne fo1x
         jsr prt
-        .byt "VERIFY OK, RETRIES ", 0
+        .byt "FORMAT OK, ", 0
+fo1x    jsr prt
+        .byt "RETRIES ", 0
         lda buf+3
         jsr pnum8
         lda #13
